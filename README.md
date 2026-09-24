@@ -59,7 +59,6 @@ User Request (Prompt)
 |-----:|:----------------|:-----|:-----|
 | **5818** | `Laya typed-decisions (ONNX)` | **Tier 1 (System-One Fast Loop)** | ONNX Runtime (DirectML / CPU) |
 | **5817** | `Llama-Guard-3-1B` | **Tier 2 (System-Two Deep Loop)** | llama-server (Vulkan / GGUF) |
-| **5814** | `LFM-2.5-1.2B-Instruct` | Upstream Target LLM | llama-server |
 | **5950** | `FastAPI Reverse Proxy` | OpenAI-compatible Gateway | Kahneman-Guard Proxy API |
 | **8501** | `Streamlit Dashboard` | Live Inspection & Benchmark UI | Web UI |
 
