@@ -1,8 +1,8 @@
-# Kahneman-Guard: High-Throughput Dual-Process (System-1/System-2) AI Guardrail Architecture for LLMs
+# KahnemanGuard: A Dual-Process Fast-Slow Architecture for High-Throughput LLM Guardrails
 
 **Author:** Wilson Pham  
 **Institution:** University of Information Technology (VNU-HCM)  
-**Research Project:** Kahneman-Guard: Dual-Process LLM Safety Guardrail with System-One / System-Two Routing  
+**Research Project:** KahnemanGuard: A Dual-Process Fast-Slow Architecture for High-Throughput LLM Guardrails  
 **Homage:** Inspired by Daniel Kahneman's *Thinking, Fast and Slow*
 
 ---

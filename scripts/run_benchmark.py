@@ -120,8 +120,8 @@ async def evaluate_proposed_two_tier(
 
 async def main():
     console.print(Panel.fit(
-        "[bold cyan]High-Throughput Two-Tier AI Guardrail Benchmark[/bold cyan]\n"
-        "[dim]UIT Graduation Thesis: Fast-Slow Architecture Evaluation[/dim]",
+        "[bold cyan]KahnemanGuard: A Dual-Process Fast-Slow Architecture for High-Throughput LLM Guardrails[/bold cyan]\n"
+        "[dim]UIT Graduation Thesis: Fast-Slow Guardrail Benchmark Evaluation[/dim]",
         border_style="cyan"
     ))
 

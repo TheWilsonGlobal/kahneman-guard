@@ -1,6 +1,6 @@
 """
 Interactive Streamlit Dashboard & Live Inspection Playground.
-Thesis: High-Throughput Two-Tier AI Guardrail Architecture for Large Language Models.
+Thesis: KahnemanGuard: A Dual-Process Fast-Slow Architecture for High-Throughput LLM Guardrails.
 """
 import asyncio
 import time

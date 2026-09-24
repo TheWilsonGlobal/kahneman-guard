@@ -39,8 +39,8 @@ stats = {
 }
 
 app = FastAPI(
-    title="High-Throughput Two-Tier AI Guardrail Proxy",
-    description="Thesis Architecture: Fast-Slow Guardrail for LLMs (Laya System-One + Llama-Guard-3 System-Two)",
+    title="KahnemanGuard: A Dual-Process Fast-Slow Architecture for High-Throughput LLM Guardrails",
+    description="Kahneman-Guard Proxy: Fast-Slow Guardrail for LLMs (Laya System-One + Llama-Guard-3 System-Two)",
     version="0.1.0"
 )
 

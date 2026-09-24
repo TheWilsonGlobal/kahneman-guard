@@ -1,7 +1,7 @@
 [project]
 name = "kahneman-guard"
 version = "0.1.0"
-description = "Kahneman-Guard: Dual-Process (System-1/System-2) AI Guardrail Architecture for LLMs (UIT Thesis)"
+description = "KahnemanGuard: A Dual-Process Fast-Slow Architecture for High-Throughput LLM Guardrails"
 authors = [{ name = "Wilson Pham" }]
 readme = "README.md"
 requires-python = ">=3.10"
