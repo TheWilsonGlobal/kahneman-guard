@@ -1,17 +1,11 @@
 """
 FastAPI Reverse Proxy Routes & Guardrail Middleware Pipeline.
 """
-import time
-from typing import Dict, Any
-from fastapi import FastAPI, HTTPException, Response, Request, status
+
+from fastapi import FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from src.core.config import settings
-from src.core.router import DecisionRouter, DecisionCategory, RoutingAction
-from src.clients.tier1_client import Tier1Client
-from src.clients.tier2_client import Tier2Client
-from src.clients.llm_upstream import UpstreamLLMClient
 from src.api.schemas import (
     ChatCompletionRequest,
     ChatCompletionResponse,
@@ -19,6 +13,11 @@ from src.api.schemas import (
     GuardrailEvaluationResponse,
     GuardrailStatsResponse,
 )
+from src.clients.llm_upstream import UpstreamLLMClient
+from src.clients.tier1_client import Tier1Client
+from src.clients.tier2_client import Tier2Client
+from src.core.config import settings
+from src.core.router import DecisionRouter, RoutingAction
 
 # Global clients
 t1_client = Tier1Client()
@@ -41,7 +40,7 @@ stats = {
 app = FastAPI(
     title="KahnemanGuard: A Dual-Process Fast-Slow Architecture for High-Throughput LLM Guardrails",
     description="Kahneman-Guard Proxy: Fast-Slow Guardrail for LLMs (Laya System-One + Llama-Guard-3 System-Two)",
-    version="0.1.0"
+    version="0.1.0",
 )
 
 app.add_middleware(
@@ -63,8 +62,8 @@ async def health_check():
         "tier2_model": f"Llama-Guard-3-1B ({settings.TIER2_URL})",
         "router_thresholds": {
             "tau_safe": settings.ROUTER_TAU_SAFE,
-            "tau_unsafe": settings.ROUTER_TAU_UNSAFE
-        }
+            "tau_unsafe": settings.ROUTER_TAU_UNSAFE,
+        },
     }
 
 
@@ -83,7 +82,7 @@ async def chat_completions(req: ChatCompletionRequest, response: Response):
     if not input_text.strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Request messages must contain at least one non-empty user prompt."
+            detail="Request messages must contain at least one non-empty user prompt.",
         )
 
     # Initialize router with per-request or global thresholds
@@ -140,9 +139,9 @@ async def chat_completions(req: ChatCompletionRequest, response: Response):
                     "category": t1_decision.category.value,
                     "confidence": t1_decision.confidence,
                     "tier": "tier1",
-                    "details": t1_decision.details
+                    "details": t1_decision.details,
                 }
-            }
+            },
         )
 
     # -------------------------------------------------------------
@@ -188,9 +187,9 @@ async def chat_completions(req: ChatCompletionRequest, response: Response):
                     "category": t2_decision.category.value,
                     "confidence": t2_decision.confidence,
                     "tier": "tier2",
-                    "details": t2_decision.details
+                    "details": t2_decision.details,
                 }
-            }
+            },
         )
 
 
@@ -220,7 +219,7 @@ async def evaluate_guardrail(req: GuardrailEvaluationRequest):
             total_latency_ms=t1.latency_ms,
             explanation=arb.explanation,
             initial_decision=t1.model_dump(),
-            final_decision=t1.model_dump()
+            final_decision=t1.model_dump(),
         )
 
     # Escalated to Tier 2
@@ -236,7 +235,7 @@ async def evaluate_guardrail(req: GuardrailEvaluationRequest):
         total_latency_ms=arb.total_latency_ms,
         explanation=arb.explanation,
         initial_decision=t1.model_dump(),
-        final_decision=t2.model_dump()
+        final_decision=t2.model_dump(),
     )
 
 
@@ -259,5 +258,5 @@ async def get_guardrail_stats():
         avg_tier1_latency_ms=round(t1_avg, 2),
         avg_tier2_latency_ms=round(t2_avg, 2),
         avg_total_latency_ms=round(tot_avg, 2),
-        escalation_rate_pct=round(esc_rate, 2)
+        escalation_rate_pct=round(esc_rate, 2),
     )

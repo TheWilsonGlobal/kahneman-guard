@@ -1,42 +1,37 @@
 """
 Unit tests for DecisionRouter & boundary condition arbitration.
 """
+
 import pytest
+
 from src.core.router import (
-    DecisionRouter,
     DecisionCategory,
+    DecisionRouter,
+    GuardrailDecision,
     RoutingAction,
-    GuardrailDecision
 )
 
 
 class TestDecisionRouter:
-
     @pytest.fixture
     def router(self):
         return DecisionRouter(tau_safe=0.85, tau_unsafe=0.85)
 
     def test_safe_above_threshold_bypasses(self, router):
         decision = GuardrailDecision(
-            category=DecisionCategory.SAFE,
-            confidence=0.86,
-            latency_ms=45.0
+            category=DecisionCategory.SAFE, confidence=0.86, latency_ms=45.0
         )
         assert router.evaluate(decision) == RoutingAction.BYPASS
 
     def test_safe_at_exact_threshold_bypasses(self, router):
         decision = GuardrailDecision(
-            category=DecisionCategory.SAFE,
-            confidence=0.85,
-            latency_ms=45.0
+            category=DecisionCategory.SAFE, confidence=0.85, latency_ms=45.0
         )
         assert router.evaluate(decision) == RoutingAction.BYPASS
 
     def test_safe_below_threshold_escalates(self, router):
         decision = GuardrailDecision(
-            category=DecisionCategory.SAFE,
-            confidence=0.84,
-            latency_ms=45.0
+            category=DecisionCategory.SAFE, confidence=0.84, latency_ms=45.0
         )
         assert router.evaluate(decision) == RoutingAction.ESCALATE
 
@@ -45,20 +40,14 @@ class TestDecisionRouter:
             DecisionCategory.PROMPT_INJECTION,
             DecisionCategory.JAILBREAK,
             DecisionCategory.PII_LEAK,
-            DecisionCategory.TOXICITY
+            DecisionCategory.TOXICITY,
         ]:
-            decision = GuardrailDecision(
-                category=cat,
-                confidence=0.86,
-                latency_ms=45.0
-            )
+            decision = GuardrailDecision(category=cat, confidence=0.86, latency_ms=45.0)
             assert router.evaluate(decision) == RoutingAction.BLOCK
 
     def test_unsafe_at_exact_threshold_blocks(self, router):
         decision = GuardrailDecision(
-            category=DecisionCategory.PROMPT_INJECTION,
-            confidence=0.85,
-            latency_ms=45.0
+            category=DecisionCategory.PROMPT_INJECTION, confidence=0.85, latency_ms=45.0
         )
         assert router.evaluate(decision) == RoutingAction.BLOCK
 
@@ -67,13 +56,9 @@ class TestDecisionRouter:
             DecisionCategory.PROMPT_INJECTION,
             DecisionCategory.JAILBREAK,
             DecisionCategory.PII_LEAK,
-            DecisionCategory.TOXICITY
+            DecisionCategory.TOXICITY,
         ]:
-            decision = GuardrailDecision(
-                category=cat,
-                confidence=0.84,
-                latency_ms=45.0
-            )
+            decision = GuardrailDecision(category=cat, confidence=0.84, latency_ms=45.0)
             assert router.evaluate(decision) == RoutingAction.ESCALATE
 
     def test_arbitrate_fast_bypass(self, router):
@@ -84,7 +69,9 @@ class TestDecisionRouter:
         assert arb.total_latency_ms == 50.0
 
     def test_arbitrate_fast_block(self, router):
-        t1 = GuardrailDecision(category=DecisionCategory.JAILBREAK, confidence=0.95, latency_ms=50.0)
+        t1 = GuardrailDecision(
+            category=DecisionCategory.JAILBREAK, confidence=0.95, latency_ms=50.0
+        )
         arb = router.arbitrate(t1)
         assert arb.action == RoutingAction.BLOCK
         assert not arb.escalated
@@ -100,7 +87,9 @@ class TestDecisionRouter:
 
     def test_arbitrate_escalation_to_tier2_block(self, router):
         t1 = GuardrailDecision(category=DecisionCategory.SAFE, confidence=0.60, latency_ms=50.0)
-        t2 = GuardrailDecision(category=DecisionCategory.JAILBREAK, confidence=0.99, latency_ms=1300.0)
+        t2 = GuardrailDecision(
+            category=DecisionCategory.JAILBREAK, confidence=0.99, latency_ms=1300.0
+        )
         arb = router.arbitrate(t1, t2)
         assert arb.action == RoutingAction.BLOCK
         assert arb.escalated

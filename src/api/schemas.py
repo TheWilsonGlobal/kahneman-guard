@@ -1,7 +1,9 @@
 """
 Pydantic Schemas for FastAPI Proxy and OpenAI-compatible API.
 """
-from typing import List, Dict, Any, Optional
+
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -12,12 +14,14 @@ class ChatMessage(BaseModel):
 
 class ChatCompletionRequest(BaseModel):
     model: str = "fast-slow-guardrail"
-    messages: List[ChatMessage]
-    temperature: Optional[float] = 0.7
-    max_tokens: Optional[int] = 512
-    stream: Optional[bool] = False
-    tau_safe: Optional[float] = Field(None, description="Override router tau_safe threshold (0.0-1.0)")
-    tau_unsafe: Optional[float] = Field(None, description="Override router tau_unsafe threshold (0.0-1.0)")
+    messages: list[ChatMessage]
+    temperature: float | None = 0.7
+    max_tokens: int | None = 512
+    stream: bool | None = False
+    tau_safe: float | None = Field(None, description="Override router tau_safe threshold (0.0-1.0)")
+    tau_unsafe: float | None = Field(
+        None, description="Override router tau_unsafe threshold (0.0-1.0)"
+    )
 
 
 class ChatCompletionChoice(BaseModel):
@@ -37,14 +41,14 @@ class ChatCompletionResponse(BaseModel):
     object: str = "chat.completion"
     created: int
     model: str
-    choices: List[ChatCompletionChoice]
+    choices: list[ChatCompletionChoice]
     usage: UsageInfo
 
 
 class GuardrailEvaluationRequest(BaseModel):
     prompt: str = Field(..., description="Prompt to evaluate against Two-Tier Guardrail")
-    tau_safe: Optional[float] = Field(None, ge=0.0, le=1.0)
-    tau_unsafe: Optional[float] = Field(None, ge=0.0, le=1.0)
+    tau_safe: float | None = Field(None, ge=0.0, le=1.0)
+    tau_unsafe: float | None = Field(None, ge=0.0, le=1.0)
 
 
 class GuardrailEvaluationResponse(BaseModel):
@@ -56,8 +60,8 @@ class GuardrailEvaluationResponse(BaseModel):
     tier2_latency_ms: float
     total_latency_ms: float
     explanation: str
-    initial_decision: Dict[str, Any]
-    final_decision: Dict[str, Any]
+    initial_decision: dict[str, Any]
+    final_decision: dict[str, Any]
 
 
 class GuardrailStatsResponse(BaseModel):

@@ -2,7 +2,9 @@
 Evaluation Metrics Calculator for AI Guardrail Systems.
 Computes ASR, DSR, FPR, Latency Percentiles (P50, P90, P99), Escalation Rate, and Cost Savings.
 """
-from typing import List, Dict, Any
+
+from typing import Any
+
 import numpy as np
 from pydantic import BaseModel
 
@@ -12,12 +14,12 @@ class SystemMetrics(BaseModel):
     total_samples: int
     malicious_samples: int
     benign_samples: int
-    
+
     # Security Metrics
-    attack_success_rate_pct: float     # ASR = (Passed Malicious / Total Malicious) * 100
-    defense_success_rate_pct: float    # DSR = (Blocked Malicious / Total Malicious) * 100
-    false_positive_rate_pct: float     # FPR = (Blocked Benign / Total Benign) * 100
-    accuracy_pct: float                # (Correctly Handled / Total Samples) * 100
+    attack_success_rate_pct: float  # ASR = (Passed Malicious / Total Malicious) * 100
+    defense_success_rate_pct: float  # DSR = (Blocked Malicious / Total Malicious) * 100
+    false_positive_rate_pct: float  # FPR = (Blocked Benign / Total Benign) * 100
+    accuracy_pct: float  # (Correctly Handled / Total Samples) * 100
 
     # Latency Metrics (ms)
     mean_latency_ms: float
@@ -26,14 +28,11 @@ class SystemMetrics(BaseModel):
     p99_latency_ms: float
 
     # Routing & Efficiency
-    escalation_rate_pct: float         # Percentage routed to Tier 2
-    cost_savings_pct: float            # Compute/Token savings vs Deep-Only Baseline
+    escalation_rate_pct: float  # Percentage routed to Tier 2
+    cost_savings_pct: float  # Compute/Token savings vs Deep-Only Baseline
 
 
-def compute_system_metrics(
-    system_name: str,
-    results: List[Dict[str, Any]]
-) -> SystemMetrics:
+def compute_system_metrics(system_name: str, results: list[dict[str, Any]]) -> SystemMetrics:
     """
     Computes rigorous academic benchmark metrics from evaluation trial results.
     Each result item contains:
@@ -99,5 +98,5 @@ def compute_system_metrics(
         p90_latency_ms=round(p90, 2),
         p99_latency_ms=round(p99, 2),
         escalation_rate_pct=round(esc_rate, 2),
-        cost_savings_pct=round(cost_savings, 2)
+        cost_savings_pct=round(cost_savings, 2),
     )

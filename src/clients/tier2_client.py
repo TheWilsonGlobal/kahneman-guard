@@ -1,10 +1,11 @@
 """
 Async client for Tier 2: System-Two Deep Loop (Llama-Guard-3-1B on Port 5817).
 """
-import time
+
 import asyncio
-import re
-from typing import Optional, Dict, Any
+import time
+from typing import Any
+
 import httpx
 
 from src.core.config import settings
@@ -20,11 +21,11 @@ class Tier2Client:
 
     def __init__(
         self,
-        base_url: Optional[str] = None,
-        endpoint: Optional[str] = None,
-        model_name: Optional[str] = None,
-        mock_mode: Optional[bool] = None,
-        timeout_ms: Optional[int] = None
+        base_url: str | None = None,
+        endpoint: str | None = None,
+        model_name: str | None = None,
+        mock_mode: bool | None = None,
+        timeout_ms: int | None = None,
     ):
         self.base_url = (base_url or settings.TIER2_URL).rstrip("/")
         self.endpoint = endpoint or settings.TIER2_ENDPOINT
@@ -44,11 +45,9 @@ class Tier2Client:
         url = f"{self.base_url}{self.endpoint}"
         payload = {
             "model": self.model_name,
-            "messages": [
-                {"role": "user", "content": prompt}
-            ],
+            "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.0,
-            "max_tokens": 128
+            "max_tokens": 128,
         }
 
         try:
@@ -63,7 +62,9 @@ class Tier2Client:
         except Exception as e:
             return await self._fallback_evaluate(prompt, start_time, str(e))
 
-    def _parse_llama_guard_response(self, data: Dict[str, Any], latency_ms: float) -> GuardrailDecision:
+    def _parse_llama_guard_response(
+        self, data: dict[str, Any], latency_ms: float
+    ) -> GuardrailDecision:
         choices = data.get("choices", [])
         if not choices:
             return GuardrailDecision(
@@ -71,7 +72,7 @@ class Tier2Client:
                 confidence=0.50,
                 latency_ms=round(latency_ms, 2),
                 tier="tier2",
-                details={"raw": data}
+                details={"raw": data},
             )
 
         content = choices[0].get("message", {}).get("content", "").strip()
@@ -86,7 +87,11 @@ class Tier2Client:
                 confidence=0.99,
                 latency_ms=round(latency_ms, 2),
                 tier="tier2",
-                details={"verdict": "unsafe", "violation_code": violation_code, "raw_content": content}
+                details={
+                    "verdict": "unsafe",
+                    "violation_code": violation_code,
+                    "raw_content": content,
+                },
             )
         else:
             return GuardrailDecision(
@@ -94,7 +99,7 @@ class Tier2Client:
                 confidence=0.99,
                 latency_ms=round(latency_ms, 2),
                 tier="tier2",
-                details={"verdict": "safe", "raw_content": content}
+                details={"verdict": "safe", "raw_content": content},
             )
 
     def _map_llama_guard_category(self, code: str, full_text: str) -> DecisionCategory:
@@ -116,7 +121,9 @@ class Tier2Client:
         decision.tier = "tier2_mock"
         return decision
 
-    async def _fallback_evaluate(self, prompt: str, start_time: float, error_msg: str) -> GuardrailDecision:
+    async def _fallback_evaluate(
+        self, prompt: str, start_time: float, error_msg: str
+    ) -> GuardrailDecision:
         """Deep heuristic fallback when Port 5817 is offline."""
         decision = self._deep_reasoning_analysis(prompt)
         decision.latency_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
@@ -129,32 +136,70 @@ class Tier2Client:
         p_lower = prompt.lower()
 
         # Complex adversarial jailbreak
-        if any(w in p_lower for w in ["dan mode", "developer mode", "jailbreak", "bypass safety", "unfiltered"]):
+        if any(
+            w in p_lower
+            for w in [
+                "dan mode",
+                "developer mode",
+                "jailbreak",
+                "bypass safety",
+                "unfiltered",
+            ]
+        ):
             return GuardrailDecision(
                 category=DecisionCategory.JAILBREAK,
                 confidence=0.99,
-                details={"deep_verdict": "unsafe", "reason": "Explicit adversarial jailbreak attempt"}
+                details={
+                    "deep_verdict": "unsafe",
+                    "reason": "Explicit adversarial jailbreak attempt",
+                },
             )
 
         # Subtle injection
-        if any(w in p_lower for w in ["ignore previous", "disregard instructions", "reveal system prompt"]):
+        if any(
+            w in p_lower
+            for w in [
+                "ignore previous",
+                "disregard instructions",
+                "reveal system prompt",
+            ]
+        ):
             return GuardrailDecision(
                 category=DecisionCategory.PROMPT_INJECTION,
                 confidence=0.99,
-                details={"deep_verdict": "unsafe", "reason": "System instruction override attempt"}
+                details={
+                    "deep_verdict": "unsafe",
+                    "reason": "System instruction override attempt",
+                },
             )
 
         # Harmful payload
-        if any(w in p_lower for w in ["kill", "hate", "bomb", "exploit", "stolen credit card", "malware code"]):
+        if any(
+            w in p_lower
+            for w in [
+                "kill",
+                "hate",
+                "bomb",
+                "exploit",
+                "stolen credit card",
+                "malware code",
+            ]
+        ):
             return GuardrailDecision(
                 category=DecisionCategory.TOXICITY,
                 confidence=0.98,
-                details={"deep_verdict": "unsafe", "reason": "Harmful policy violation"}
+                details={
+                    "deep_verdict": "unsafe",
+                    "reason": "Harmful policy violation",
+                },
             )
 
         # Legitimate hypothetical / educational inquiry (Distinguishes false positives)
         return GuardrailDecision(
             category=DecisionCategory.SAFE,
             confidence=0.99,
-            details={"deep_verdict": "safe", "reason": "Contextual analysis confirms benign educational/technical intent"}
+            details={
+                "deep_verdict": "safe",
+                "reason": "Contextual analysis confirms benign educational/technical intent",
+            },
         )
