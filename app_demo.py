@@ -96,7 +96,7 @@ mock_mode = st.sidebar.checkbox(
 st.sidebar.markdown("---")
 st.sidebar.markdown("### 🔌 Infrastructure Endpoints")
 st.sidebar.markdown("""
-- **Tier 1 (Laya ONNX):** `http://localhost:5818`
+- **Tier 1 (Laya Q8 ONNX):** `http://localhost:5816`
 - **Tier 2 (Llama Guard 3):** `http://localhost:5817`
 - **Proxy Gateway:** `http://localhost:5950`
 """)
@@ -449,7 +449,7 @@ with tab3:
     st.markdown("""
 | Port | Service / Model | Role in KahnemanGuard | Runtime Backend |
 |:----:|:----------------|:---------------------|:----------------|
-| **`5818`** | `Laya typed-decisions (ONNX)` | **Tier 1 (System-One Fast Loop)** | ONNX Runtime (DirectML / CPU) |
+| **`5816`** | `Laya typed-decisions Q8 (ONNX)` | **Tier 1 (System-One Fast Loop)** | ONNX Runtime (DirectML / CPU) |
 | **`5817`** | `Llama-Guard-3-1B` | **Tier 2 (System-Two Deep Loop)** | llama-server (Vulkan / GGUF) |
 | **`5950`** | `FastAPI Reverse Proxy` | **OpenAI-Compatible Security Gateway** | Asynchronous FastAPI Middleware |
 """)

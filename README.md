@@ -17,7 +17,7 @@ Traditional defenses suffer from a severe trade-off between **Latency** and **At
 
 ### 💡 The Proposed Solution
 A **"Fast-Slow" Dual-Process Guardrail Architecture (`Kahneman-Guard`)**:
-1. **Tier 1 (Fast Loop — Port 5818):** `Laya typed-decisions (ONNX)` — ModernBERT-large typed-decision non-autoregressive encoder evaluating prompts in $<150\text{ms}$.
+1. **Tier 1 (Fast Loop — Port 5816):** `Laya typed-decisions Q8 (ONNX)` — ModernBERT-large typed-decision non-autoregressive encoder evaluating prompts in $<150\text{ms}$.
 2. **Confidence Routing Mechanism:** Evaluates calibrated confidence $c$ against dual thresholds ($\tau_{\text{safe}}$, $\tau_{\text{unsafe}}$).
 3. **Tier 2 (Deep Loop — Port 5817):** `Llama-Guard-3-1B` — GGUF Vulkan-accelerated LLM Guard invoked strictly when Tier 1 outputs uncertainty.
 
@@ -30,7 +30,7 @@ User Request (Prompt)
        │
        ▼
 ┌────────────────────────────────────────────────────────┐
-│ Tier 1: System-One Fast Loop (Laya ONNX :5818)         │
+│ Tier 1: System-One Fast Loop (Laya Q8 ONNX :5816)      │
 │ - Target Latency: < 150ms                              │
 │ - Output: { category: Enum, confidence: Float (0-1) }   │
 └──────────────────────┬─────────────────────────────────┘
@@ -57,7 +57,7 @@ User Request (Prompt)
 
 | Port | Service / Model | Role | Type |
 |-----:|:----------------|:-----|:-----|
-| **5818** | `Laya typed-decisions (ONNX)` | **Tier 1 (System-One Fast Loop)** | ONNX Runtime (DirectML / CPU) |
+| **5816** | `Laya typed-decisions Q8 (ONNX)` | **Tier 1 (System-One Fast Loop)** | ONNX Runtime (DirectML / CPU) |
 | **5817** | `Llama-Guard-3-1B` | **Tier 2 (System-Two Deep Loop)** | llama-server (Vulkan / GGUF) |
 | **5950** | `FastAPI Reverse Proxy` | OpenAI-compatible Gateway | Kahneman-Guard Proxy API |
 | **8501** | `Streamlit Dashboard` | Live Inspection & Benchmark UI | Web UI |

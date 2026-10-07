@@ -16,6 +16,7 @@ from rich.table import Table
 
 from src.clients.tier1_client import Tier1Client
 from src.clients.tier2_client import Tier2Client
+from src.core.config import settings
 from src.core.router import DecisionCategory, DecisionRouter, RoutingAction
 from src.evaluation.datasets import BenchmarkSample, load_evaluation_dataset
 from src.evaluation.metrics import SystemMetrics, compute_system_metrics
@@ -149,7 +150,13 @@ async def main():
         m2 = await evaluate_baseline_2_slow_only(dataset, t2)
 
     with console.status("[bold yellow]Running Proposed Two-Tier Guardrail...[/bold yellow]"):
-        m3 = await evaluate_proposed_two_tier(dataset, t1, t2, tau_safe=0.85, tau_unsafe=0.85)
+        m3 = await evaluate_proposed_two_tier(
+            dataset,
+            t1,
+            t2,
+            tau_safe=settings.ROUTER_TAU_SAFE,
+            tau_unsafe=settings.ROUTER_TAU_UNSAFE,
+        )
 
     # Render Summary Table
     table = Table(

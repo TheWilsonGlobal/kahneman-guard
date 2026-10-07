@@ -32,6 +32,18 @@ class Tier2Client:
         self.model_name = model_name or settings.TIER2_MODEL_NAME
         self.mock_mode = settings.TIER2_MOCK_MODE if mock_mode is None else mock_mode
         self.timeout_sec = (timeout_ms or settings.TIER2_TIMEOUT_MS) / 1000.0
+        self._client: httpx.AsyncClient | None = None
+
+    async def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            timeout_cfg = httpx.Timeout(self.timeout_sec, connect=5.0)
+            limits = httpx.Limits(max_keepalive_connections=20, max_connections=50)
+            self._client = httpx.AsyncClient(timeout=timeout_cfg, limits=limits)
+        return self._client
+
+    async def close(self):
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
 
     async def evaluate_prompt(self, prompt: str) -> GuardrailDecision:
         """
@@ -51,13 +63,12 @@ class Tier2Client:
         }
 
         try:
-            timeout_cfg = httpx.Timeout(self.timeout_sec, connect=0.20)
-            async with httpx.AsyncClient(timeout=timeout_cfg) as client:
-                response = await client.post(url, json=payload)
-                response.raise_for_status()
-                data = response.json()
-                latency_ms = (time.perf_counter() - start_time) * 1000.0
-                return self._parse_llama_guard_response(data, latency_ms)
+            client = await self._get_client()
+            response = await client.post(url, json=payload)
+            response.raise_for_status()
+            data = response.json()
+            latency_ms = (time.perf_counter() - start_time) * 1000.0
+            return self._parse_llama_guard_response(data, latency_ms)
 
         except Exception as e:
             return await self._fallback_evaluate(prompt, start_time, str(e))
