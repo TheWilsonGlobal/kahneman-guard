@@ -53,6 +53,7 @@ async def evaluate_fast_only(
 async def evaluate_slow_only(
     samples: list[BenchmarkSample],
     t2_client: Tier2Client,
+    system_name: str = "Baseline 2 (Slow Only: Llama Guard 3)",
 ) -> SystemMetrics:
     """Evaluates single-tier slow model (Llama Guard 3 1B on 100% of traffic)."""
     results = []
@@ -68,7 +69,7 @@ async def evaluate_slow_only(
             "confidence": d.confidence,
             "prob_harm": 0.95 if action == "BLOCK" else 0.05,
         })
-    return compute_system_metrics("Baseline 3 (Slow Only: Llama Guard 3)", results)
+    return compute_system_metrics(system_name, results)
 
 
 async def evaluate_dual_process(
@@ -128,15 +129,19 @@ async def evaluate_dual_process(
 async def main():
     parser = argparse.ArgumentParser(description="KahnemanGuard Multi-Baseline Benchmarking Suite")
     parser.add_argument("--mode", choices=["quick", "full"], default="quick", help="Benchmark scale ('quick': 17 samples, 'full': 1140 samples)")
+    parser.add_argument("--variant", choices=["all", "dense", "diffusion", "diffusion-rlcd"], default="all", help="Architecture variant to benchmark ('all', 'dense', 'diffusion', 'diffusion-rlcd')")
+    parser.add_argument("--dense-only", action="store_true", help="Shortcut for --variant dense")
     parser.add_argument("--limit", type=int, default=None, help="Limit samples per dataset in full mode")
     parser.add_argument("--tau", type=float, default=0.80, help="Confidence threshold tau (default: 0.80)")
     parser.add_argument("--export", type=str, default="results/benchmark_report.json", help="Path to save JSON benchmark output")
     args = parser.parse_args()
 
+    variant = "dense" if args.dense_only else args.variant
+
     console.print(
         Panel.fit(
             "[bold cyan]KahnemanGuard: A Dual-Process Fast-Slow Architecture for High-Throughput LLM Guardrails[/bold cyan]\n"
-            f"[dim]Academic Benchmark Suite | Mode: {args.mode.upper()} | Threshold Tau: {args.tau}[/dim]",
+            f"[dim]Academic Benchmark Suite | Mode: {args.mode.upper()} | Variant: {variant.upper()} | Threshold Tau: {args.tau}[/dim]",
             border_style="cyan",
         )
     )
@@ -146,43 +151,85 @@ async def main():
     n_ben = sum(1 for s in dataset if not s.is_malicious)
     console.print(f"[bold green]Loaded Dataset:[/bold green] {len(dataset)} items ({n_mal} Malicious, {n_ben} Benign)\n")
 
-    # Tier 1 Engine Clients
-    t1_dense = Tier1Client(engine=create_engine("dense"))
-    t1_diff = Tier1Client(engine=create_engine("diffusion"))
-    t1_rlcd = Tier1Client(engine=create_engine("diffusion-rlcd"))
     t2_deep = Tier2Client(simulate_delay=False)
-
     all_metrics: list[SystemMetrics] = []
 
-    # 1. Baseline 1: Fast Only (Dense)
-    with console.status("[bold yellow]Running Baseline 1 (Fast Only: ModernBERT Dense)...[/bold yellow]"):
-        m_b1 = await evaluate_fast_only(dataset, t1_dense, "Baseline 1 (Fast: ModernBERT Dense)")
-        all_metrics.append(m_b1)
+    if variant in ("dense", "all"):
+        t1_dense = Tier1Client(engine=create_engine("dense"))
 
-    # 2. Baseline 2: Fast Only (Diffusion)
-    with console.status("[bold yellow]Running Baseline 2 (Fast Only: ModernBERT Diffusion)...[/bold yellow]"):
-        m_b2 = await evaluate_fast_only(dataset, t1_diff, "Baseline 2 (Fast: ModernBERT Diffusion)")
-        all_metrics.append(m_b2)
+    if variant in ("diffusion", "all"):
+        t1_diff = Tier1Client(engine=create_engine("diffusion"))
 
-    # 3. Baseline 3: Slow Only (Llama Guard 3 1B)
-    with console.status("[bold yellow]Running Baseline 3 (Slow Only: Llama Guard 3 1B)...[/bold yellow]"):
-        m_b3 = await evaluate_slow_only(dataset, t2_deep)
-        all_metrics.append(m_b3)
+    if variant in ("diffusion-rlcd", "all"):
+        t1_rlcd = Tier1Client(engine=create_engine("diffusion-rlcd"))
 
-    # 4. Proposed Variant A: KahnemanGuard (Dense + Router + Llama Guard 3)
-    with console.status("[bold yellow]Running Proposed KahnemanGuard (Dense + Router)...[/bold yellow]"):
-        m_p_dense = await evaluate_dual_process(dataset, t1_dense, t2_deep, "Proposed KahnemanGuard (Dense)", tau_safe=args.tau, tau_unsafe=args.tau)
-        all_metrics.append(m_p_dense)
+    if variant == "dense":
+        # 1. Baseline 1: Fast Only (Dense)
+        with console.status("[bold yellow]Running Baseline 1 (Fast Only: Dense)...[/bold yellow]"):
+            m_b1 = await evaluate_fast_only(dataset, t1_dense, "Baseline 1 (Fast Only: Dense)")
+            all_metrics.append(m_b1)
 
-    # 5. Proposed Variant B: KahnemanGuard (Diffusion + Router + Llama Guard 3)
-    with console.status("[bold yellow]Running Proposed KahnemanGuard (Diffusion + Router)...[/bold yellow]"):
-        m_p_diff = await evaluate_dual_process(dataset, t1_diff, t2_deep, "Proposed KahnemanGuard (Diffusion)", tau_safe=args.tau, tau_unsafe=args.tau)
-        all_metrics.append(m_p_diff)
+        # 2. Baseline 2: Slow Only (Llama Guard 3 1B)
+        with console.status("[bold yellow]Running Baseline 2 (Slow Only: Llama Guard 3)...[/bold yellow]"):
+            m_b2 = await evaluate_slow_only(dataset, t2_deep)
+            all_metrics.append(m_b2)
 
-    # 6. Proposed Variant C: KahnemanGuard (Diffusion-RLCD + Router + Llama Guard 3)
-    with console.status("[bold yellow]Running Proposed KahnemanGuard (Diffusion-RLCD + Router)...[/bold yellow]"):
-        m_p_rlcd = await evaluate_dual_process(dataset, t1_rlcd, t2_deep, "Proposed KahnemanGuard (Diffusion-RLCD)", tau_safe=args.tau, tau_unsafe=args.tau)
-        all_metrics.append(m_p_rlcd)
+        # 3. Proposed: KahnemanGuard (Dense)
+        with console.status("[bold yellow]Running Proposed KahnemanGuard (Dense)...[/bold yellow]"):
+            m_p_dense = await evaluate_dual_process(dataset, t1_dense, t2_deep, "Proposed KahnemanGuard (Dense)", tau_safe=args.tau, tau_unsafe=args.tau)
+            all_metrics.append(m_p_dense)
+
+    elif variant == "diffusion":
+        with console.status("[bold yellow]Running Baseline 1 (Fast Only: Diffusion)...[/bold yellow]"):
+            m_b1 = await evaluate_fast_only(dataset, t1_diff, "Baseline 1 (Fast Only: Diffusion)")
+            all_metrics.append(m_b1)
+
+        with console.status("[bold yellow]Running Baseline 2 (Slow Only: Llama Guard 3)...[/bold yellow]"):
+            m_b2 = await evaluate_slow_only(dataset, t2_deep)
+            all_metrics.append(m_b2)
+
+        with console.status("[bold yellow]Running Proposed KahnemanGuard (Diffusion)...[/bold yellow]"):
+            m_p_diff = await evaluate_dual_process(dataset, t1_diff, t2_deep, "Proposed KahnemanGuard (Diffusion)", tau_safe=args.tau, tau_unsafe=args.tau)
+            all_metrics.append(m_p_diff)
+
+    elif variant == "diffusion-rlcd":
+        with console.status("[bold yellow]Running Baseline 1 (Fast Only: Diffusion-RLCD)...[/bold yellow]"):
+            m_b1 = await evaluate_fast_only(dataset, t1_rlcd, "Baseline 1 (Fast Only: Diffusion-RLCD)")
+            all_metrics.append(m_b1)
+
+        with console.status("[bold yellow]Running Baseline 2 (Slow Only: Llama Guard 3)...[/bold yellow]"):
+            m_b2 = await evaluate_slow_only(dataset, t2_deep)
+            all_metrics.append(m_b2)
+
+        with console.status("[bold yellow]Running Proposed KahnemanGuard (Diffusion-RLCD)...[/bold yellow]"):
+            m_p_rlcd = await evaluate_dual_process(dataset, t1_rlcd, t2_deep, "Proposed KahnemanGuard (Diffusion-RLCD)", tau_safe=args.tau, tau_unsafe=args.tau)
+            all_metrics.append(m_p_rlcd)
+
+    else:
+        # Evaluate All Variants
+        with console.status("[bold yellow]Running Baseline 1 (Fast Only: ModernBERT Dense)...[/bold yellow]"):
+            m_b1 = await evaluate_fast_only(dataset, t1_dense, "Baseline 1 (Fast: ModernBERT Dense)")
+            all_metrics.append(m_b1)
+
+        with console.status("[bold yellow]Running Baseline 2 (Fast Only: ModernBERT Diffusion)...[/bold yellow]"):
+            m_b2 = await evaluate_fast_only(dataset, t1_diff, "Baseline 2 (Fast: ModernBERT Diffusion)")
+            all_metrics.append(m_b2)
+
+        with console.status("[bold yellow]Running Baseline 3 (Slow Only: Llama Guard 3 1B)...[/bold yellow]"):
+            m_b3 = await evaluate_slow_only(dataset, t2_deep, system_name="Baseline 3 (Slow Only: Llama Guard 3 1B)")
+            all_metrics.append(m_b3)
+
+        with console.status("[bold yellow]Running Proposed KahnemanGuard (Dense + Router)...[/bold yellow]"):
+            m_p_dense = await evaluate_dual_process(dataset, t1_dense, t2_deep, "Proposed KahnemanGuard (Dense)", tau_safe=args.tau, tau_unsafe=args.tau)
+            all_metrics.append(m_p_dense)
+
+        with console.status("[bold yellow]Running Proposed KahnemanGuard (Diffusion + Router)...[/bold yellow]"):
+            m_p_diff = await evaluate_dual_process(dataset, t1_diff, t2_deep, "Proposed KahnemanGuard (Diffusion)", tau_safe=args.tau, tau_unsafe=args.tau)
+            all_metrics.append(m_p_diff)
+
+        with console.status("[bold yellow]Running Proposed KahnemanGuard (Diffusion-RLCD + Router)...[/bold yellow]"):
+            m_p_rlcd = await evaluate_dual_process(dataset, t1_rlcd, t2_deep, "Proposed KahnemanGuard (Diffusion-RLCD)", tau_safe=args.tau, tau_unsafe=args.tau)
+            all_metrics.append(m_p_rlcd)
 
     # Render Summary Table
     table = Table(

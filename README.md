@@ -107,10 +107,16 @@ python scripts/download_benchmarks.py
 
 ### 4. Run Multi-Baseline Benchmark CLI
 ```bash
-# Smoke test mode (17 samples)
+# Smoke test mode (All 6 architectures, 17 samples)
 python scripts/run_benchmark.py --mode quick
 
-# Full academic benchmark suite (with export)
+# Dense architecture only (Smoke test: Baseline 1, Baseline 2, Proposed Dense)
+python scripts/run_benchmark.py --mode quick --dense-only
+
+# Dense architecture only (Full academic benchmark, 1,140 samples or limit)
+python scripts/run_benchmark.py --mode full --limit 100 --dense-only --export results/benchmark_report.json
+
+# Full academic benchmark suite (All architectures, with export)
 python scripts/run_benchmark.py --mode full --limit 100 --export results/benchmark_report.json
 ```
 
