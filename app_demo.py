@@ -17,7 +17,7 @@ from src.core.router import (
     DecisionRouter,
     RoutingAction,
 )
-from src.evaluation.datasets import load_evaluation_dataset
+from src.evaluation.datasets import load_benchmark_suite, load_evaluation_dataset
 from src.evaluation.metrics import compute_system_metrics
 
 st.set_page_config(
@@ -87,6 +87,19 @@ tau_unsafe = st.sidebar.slider(
     help="Minimum confidence required for Tier 1 to block directly without Tier 2 invocation.",
 )
 
+engine_variant = st.sidebar.selectbox(
+    "Tier 1 Model Architecture",
+    ["ModernBERT Dense", "ModernBERT Discrete Diffusion", "ModernBERT Diffusion + RLCD"],
+    index=0,
+    help="Select the fine-tuned Tier 1 fast model architecture.",
+)
+variant_map = {
+    "ModernBERT Dense": "dense",
+    "ModernBERT Discrete Diffusion": "diffusion",
+    "ModernBERT Diffusion + RLCD": "diffusion-rlcd",
+}
+selected_variant = variant_map[engine_variant]
+
 mock_mode = st.sidebar.checkbox(
     "Force Mock Simulation Mode",
     value=False,
@@ -149,7 +162,7 @@ with tab1:
         st.markdown("#### 2. Execution Trace & Routing Decision")
 
         if run_btn and prompt_input.strip():
-            t1_client = Tier1Client(mock_mode=mock_mode)
+            t1_client = Tier1Client(variant=selected_variant, mock_mode=mock_mode)
             t2_client = Tier2Client(mock_mode=mock_mode)
             router = DecisionRouter(tau_safe=tau_safe, tau_unsafe=tau_unsafe)
 
@@ -221,11 +234,14 @@ with tab2:
         "Benchmarked against curated Malicious (JailbreakBench, ToxicChat) and Benign (Alpaca, MT-Bench) datasets."
     )
 
-    dataset = load_evaluation_dataset()
+    bench_scale = st.radio("Benchmark Dataset Scale:", ["Quick Smoke (17 samples)", "Academic Suite (ToxicChat, BeaverTails, JailbreakBench, XSTest)"], horizontal=True)
+    mode_arg = "quick" if "Quick" in bench_scale else "full"
+    limit_arg = None if mode_arg == "quick" else 50
+    dataset = load_benchmark_suite(mode=mode_arg, limit_per_dataset=limit_arg)
 
     if st.button("🔄 Run Full Benchmark Suite", type="secondary"):
-        t1_client = Tier1Client(mock_mode=mock_mode)
-        t2_client = Tier2Client(mock_mode=mock_mode)
+        t1_client = Tier1Client(variant=selected_variant, mock_mode=mock_mode)
+        t2_client = Tier2Client(simulate_delay=False, mock_mode=mock_mode)
         router = DecisionRouter(tau_safe=tau_safe, tau_unsafe=tau_unsafe)
 
         with st.spinner("Evaluating Baselines across test suite..."):

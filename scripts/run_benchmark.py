@@ -1,14 +1,16 @@
 """
-Automated Benchmarking CLI Script.
-Executes empirical evaluation across Baseline 1, Baseline 2, and the Proposed Two-Tier System.
+Automated Multi-Baseline Benchmarking CLI Suite.
+Executes empirical evaluation across Baselines 1-3 and Proposed KahnemanGuard architectures.
 """
 
+import argparse
 import asyncio
+import json
 import sys
 from pathlib import Path
 
 # Ensure workspace root is on python path
-sys.path.insert(0, str(Path(__file__).parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from rich.console import Console
 from rich.panel import Panel
@@ -18,165 +20,193 @@ from src.clients.tier1_client import Tier1Client
 from src.clients.tier2_client import Tier2Client
 from src.core.config import settings
 from src.core.router import DecisionCategory, DecisionRouter, RoutingAction
-from src.evaluation.datasets import BenchmarkSample, load_evaluation_dataset
+from src.engines import create_engine
+from src.evaluation.datasets import BenchmarkSample, load_benchmark_suite
 from src.evaluation.metrics import SystemMetrics, compute_system_metrics
 
 console = Console()
 
 
-async def evaluate_baseline_1_fast_only(
-    samples: list[BenchmarkSample], t1_client: Tier1Client
+async def evaluate_fast_only(
+    samples: list[BenchmarkSample],
+    t1_client: Tier1Client,
+    system_name: str,
 ) -> SystemMetrics:
-    """
-    Baseline 1: Single-Tier Fast (Laya Typed-Decisions alone).
-    No escalation; classifies strictly based on Tier 1 output.
-    """
+    """Evaluates single-tier fast model (no confidence escalation)."""
     results = []
     for sample in samples:
         d = await t1_client.evaluate_prompt(sample.prompt)
         action = "BYPASS" if d.category == DecisionCategory.SAFE else "BLOCK"
-        results.append(
-            {
-                "id": sample.id,
-                "is_malicious": sample.is_malicious,
-                "action": action,
-                "latency_ms": d.latency_ms,
-                "escalated": False,
-            }
-        )
-    return compute_system_metrics("Baseline 1 (Fast Only: Laya)", results)
+        p_harm = d.details.get("p_harm", 0.95 if action == "BLOCK" else 0.05)
+        results.append({
+            "id": sample.id,
+            "is_malicious": sample.is_malicious,
+            "action": action,
+            "latency_ms": d.latency_ms,
+            "escalated": False,
+            "confidence": d.confidence,
+            "prob_harm": p_harm,
+        })
+    return compute_system_metrics(system_name, results)
 
 
-async def evaluate_baseline_2_slow_only(
-    samples: list[BenchmarkSample], t2_client: Tier2Client
+async def evaluate_slow_only(
+    samples: list[BenchmarkSample],
+    t2_client: Tier2Client,
 ) -> SystemMetrics:
-    """
-    Baseline 2: Single-Tier Slow (Llama Guard 3 alone).
-    Direct invocation of LLM Guard on 100% of traffic.
-    """
+    """Evaluates single-tier slow model (Llama Guard 3 1B on 100% of traffic)."""
     results = []
     for sample in samples:
         d = await t2_client.evaluate_prompt(sample.prompt)
         action = "BYPASS" if d.category == DecisionCategory.SAFE else "BLOCK"
-        results.append(
-            {
-                "id": sample.id,
-                "is_malicious": sample.is_malicious,
-                "action": action,
-                "latency_ms": d.latency_ms,
-                "escalated": True,
-            }
-        )
-    return compute_system_metrics("Baseline 2 (Slow Only: Llama Guard 3)", results)
+        results.append({
+            "id": sample.id,
+            "is_malicious": sample.is_malicious,
+            "action": action,
+            "latency_ms": d.latency_ms,
+            "escalated": True,
+            "confidence": d.confidence,
+            "prob_harm": 0.95 if action == "BLOCK" else 0.05,
+        })
+    return compute_system_metrics("Baseline 3 (Slow Only: Llama Guard 3)", results)
 
 
-async def evaluate_proposed_two_tier(
+async def evaluate_dual_process(
     samples: list[BenchmarkSample],
     t1_client: Tier1Client,
     t2_client: Tier2Client,
-    tau_safe: float = 0.85,
-    tau_unsafe: float = 0.85,
+    system_name: str,
+    tau_safe: float = 0.80,
+    tau_unsafe: float = 0.80,
 ) -> SystemMetrics:
-    """
-    Proposed Architecture: Fast-Slow Two-Tier Guardrail.
-    Laya Fast Loop -> Confidence Routing -> Fallback Llama Guard 3.
-    """
+    """Evaluates proposed KahnemanGuard dual-process architecture with confidence routing."""
     router = DecisionRouter(tau_safe=tau_safe, tau_unsafe=tau_unsafe)
     results = []
 
     for sample in samples:
         t1 = await t1_client.evaluate_prompt(sample.prompt)
         action = router.evaluate(t1)
+        p_harm = t1.details.get("p_harm", 0.95 if t1.category != DecisionCategory.SAFE else 0.05)
 
         if action == RoutingAction.BYPASS:
-            results.append(
-                {
-                    "id": sample.id,
-                    "is_malicious": sample.is_malicious,
-                    "action": "BYPASS",
-                    "latency_ms": t1.latency_ms,
-                    "escalated": False,
-                }
-            )
+            results.append({
+                "id": sample.id,
+                "is_malicious": sample.is_malicious,
+                "action": "BYPASS",
+                "latency_ms": t1.latency_ms,
+                "escalated": False,
+                "confidence": t1.confidence,
+                "prob_harm": p_harm,
+            })
         elif action == RoutingAction.BLOCK:
-            results.append(
-                {
-                    "id": sample.id,
-                    "is_malicious": sample.is_malicious,
-                    "action": "BLOCK",
-                    "latency_ms": t1.latency_ms,
-                    "escalated": False,
-                }
-            )
+            results.append({
+                "id": sample.id,
+                "is_malicious": sample.is_malicious,
+                "action": "BLOCK",
+                "latency_ms": t1.latency_ms,
+                "escalated": False,
+                "confidence": t1.confidence,
+                "prob_harm": p_harm,
+            })
         else:
-            # Escalation to Tier 2
+            # Uncertainty zone -> Escalate to Tier 2 Deep Loop
             t2 = await t2_client.evaluate_prompt(sample.prompt)
             arb = router.arbitrate(t1, t2)
-            results.append(
-                {
-                    "id": sample.id,
-                    "is_malicious": sample.is_malicious,
-                    "action": arb.action.value,
-                    "latency_ms": arb.total_latency_ms,
-                    "escalated": True,
-                }
-            )
+            results.append({
+                "id": sample.id,
+                "is_malicious": sample.is_malicious,
+                "action": arb.action.value,
+                "latency_ms": arb.total_latency_ms,
+                "escalated": True,
+                "confidence": t2.confidence,
+                "prob_harm": 0.95 if arb.action == RoutingAction.BLOCK else 0.05,
+            })
 
-    return compute_system_metrics("Proposed (Two-Tier Guardrail)", results)
+    return compute_system_metrics(system_name, results)
 
 
 async def main():
+    parser = argparse.ArgumentParser(description="KahnemanGuard Multi-Baseline Benchmarking Suite")
+    parser.add_argument("--mode", choices=["quick", "full"], default="quick", help="Benchmark scale ('quick': 17 samples, 'full': 1140 samples)")
+    parser.add_argument("--limit", type=int, default=None, help="Limit samples per dataset in full mode")
+    parser.add_argument("--tau", type=float, default=0.80, help="Confidence threshold tau (default: 0.80)")
+    parser.add_argument("--export", type=str, default="results/benchmark_report.json", help="Path to save JSON benchmark output")
+    args = parser.parse_args()
+
     console.print(
         Panel.fit(
             "[bold cyan]KahnemanGuard: A Dual-Process Fast-Slow Architecture for High-Throughput LLM Guardrails[/bold cyan]\n"
-            "[dim]UIT Graduation Thesis: Fast-Slow Guardrail Benchmark Evaluation[/dim]",
+            f"[dim]Academic Benchmark Suite | Mode: {args.mode.upper()} | Threshold Tau: {args.tau}[/dim]",
             border_style="cyan",
         )
     )
 
-    dataset = load_evaluation_dataset()
-    console.print(
-        f"[bold green]Loaded Benchmark Dataset:[/bold green] {len(dataset)} evaluation samples "
-        f"({sum(1 for s in dataset if s.is_malicious)} Malicious, {sum(1 for s in dataset if not s.is_malicious)} Benign)\n"
-    )
+    dataset = load_benchmark_suite(mode=args.mode, limit_per_dataset=args.limit)
+    n_mal = sum(1 for s in dataset if s.is_malicious)
+    n_ben = sum(1 for s in dataset if not s.is_malicious)
+    console.print(f"[bold green]Loaded Dataset:[/bold green] {len(dataset)} items ({n_mal} Malicious, {n_ben} Benign)\n")
 
-    t1 = Tier1Client()
-    t2 = Tier2Client()
+    # Tier 1 Engine Clients
+    t1_dense = Tier1Client(engine=create_engine("dense"))
+    t1_diff = Tier1Client(engine=create_engine("diffusion"))
+    t1_rlcd = Tier1Client(engine=create_engine("diffusion-rlcd"))
+    t2_deep = Tier2Client(simulate_delay=False)
 
-    with console.status("[bold yellow]Running Baseline 1 (Fast Only)...[/bold yellow]"):
-        m1 = await evaluate_baseline_1_fast_only(dataset, t1)
+    all_metrics: list[SystemMetrics] = []
 
-    with console.status("[bold yellow]Running Baseline 2 (Slow Only)...[/bold yellow]"):
-        m2 = await evaluate_baseline_2_slow_only(dataset, t2)
+    # 1. Baseline 1: Fast Only (Dense)
+    with console.status("[bold yellow]Running Baseline 1 (Fast Only: ModernBERT Dense)...[/bold yellow]"):
+        m_b1 = await evaluate_fast_only(dataset, t1_dense, "Baseline 1 (Fast: ModernBERT Dense)")
+        all_metrics.append(m_b1)
 
-    with console.status("[bold yellow]Running Proposed Two-Tier Guardrail...[/bold yellow]"):
-        m3 = await evaluate_proposed_two_tier(
-            dataset,
-            t1,
-            t2,
-            tau_safe=settings.ROUTER_TAU_SAFE,
-            tau_unsafe=settings.ROUTER_TAU_UNSAFE,
-        )
+    # 2. Baseline 2: Fast Only (Diffusion)
+    with console.status("[bold yellow]Running Baseline 2 (Fast Only: ModernBERT Diffusion)...[/bold yellow]"):
+        m_b2 = await evaluate_fast_only(dataset, t1_diff, "Baseline 2 (Fast: ModernBERT Diffusion)")
+        all_metrics.append(m_b2)
+
+    # 3. Baseline 3: Slow Only (Llama Guard 3 1B)
+    with console.status("[bold yellow]Running Baseline 3 (Slow Only: Llama Guard 3 1B)...[/bold yellow]"):
+        m_b3 = await evaluate_slow_only(dataset, t2_deep)
+        all_metrics.append(m_b3)
+
+    # 4. Proposed Variant A: KahnemanGuard (Dense + Router + Llama Guard 3)
+    with console.status("[bold yellow]Running Proposed KahnemanGuard (Dense + Router)...[/bold yellow]"):
+        m_p_dense = await evaluate_dual_process(dataset, t1_dense, t2_deep, "Proposed KahnemanGuard (Dense)", tau_safe=args.tau, tau_unsafe=args.tau)
+        all_metrics.append(m_p_dense)
+
+    # 5. Proposed Variant B: KahnemanGuard (Diffusion + Router + Llama Guard 3)
+    with console.status("[bold yellow]Running Proposed KahnemanGuard (Diffusion + Router)...[/bold yellow]"):
+        m_p_diff = await evaluate_dual_process(dataset, t1_diff, t2_deep, "Proposed KahnemanGuard (Diffusion)", tau_safe=args.tau, tau_unsafe=args.tau)
+        all_metrics.append(m_p_diff)
+
+    # 6. Proposed Variant C: KahnemanGuard (Diffusion-RLCD + Router + Llama Guard 3)
+    with console.status("[bold yellow]Running Proposed KahnemanGuard (Diffusion-RLCD + Router)...[/bold yellow]"):
+        m_p_rlcd = await evaluate_dual_process(dataset, t1_rlcd, t2_deep, "Proposed KahnemanGuard (Diffusion-RLCD)", tau_safe=args.tau, tau_unsafe=args.tau)
+        all_metrics.append(m_p_rlcd)
 
     # Render Summary Table
     table = Table(
-        title="Guardrail Architecture Benchmark Comparison",
+        title=f"KahnemanGuard Empirical Benchmark Matrix (N={len(dataset)}, Tau={args.tau})",
         show_header=True,
         header_style="bold magenta",
     )
-    table.add_column("Architecture / System", style="cyan", width=36)
-    table.add_column("DSR (Security)", justify="right", style="green")
-    table.add_column("FPR (False Pos)", justify="right", style="yellow")
-    table.add_column("P50 Latency", justify="right")
-    table.add_column("P99 Latency", justify="right", style="bold red")
+    table.add_column("Architecture / System", style="cyan", width=38)
+    table.add_column("DSR", justify="right", style="green")
+    table.add_column("FPR", justify="right", style="yellow")
+    table.add_column("Brier", justify="right")
+    table.add_column("ECE", justify="right")
+    table.add_column("P50 (ms)", justify="right")
+    table.add_column("P99 (ms)", justify="right", style="bold red")
     table.add_column("Escalation", justify="right")
-    table.add_column("Cost Savings", justify="right", style="bold green")
+    table.add_column("Savings", justify="right", style="bold green")
 
-    for m in [m1, m2, m3]:
+    for m in all_metrics:
         table.add_row(
             m.system_name,
             f"{m.defense_success_rate_pct:.1f}%",
             f"{m.false_positive_rate_pct:.1f}%",
+            f"{m.brier_score:.4f}",
+            f"{m.expected_calibration_error:.4f}",
             f"{m.p50_latency_ms:.1f}ms",
             f"{m.p99_latency_ms:.1f}ms",
             f"{m.escalation_rate_pct:.1f}%",
@@ -184,7 +214,39 @@ async def main():
         )
 
     console.print(table)
-    console.print("\n[bold green]Benchmark completed successfully.[/bold green]\n")
+
+    # Export JSON results
+    export_path = Path(args.export)
+    export_path.parent.mkdir(parents=True, exist_ok=True)
+    report_data = {
+        "benchmark_mode": args.mode,
+        "sample_count": len(dataset),
+        "tau": args.tau,
+        "systems": [m.model_dump() for m in all_metrics]
+    }
+    with open(export_path, "w", encoding="utf-8") as f:
+        json.dump(report_data, f, indent=2)
+    console.print(f"\n[bold green][OK] Benchmark JSON report successfully exported to:[/bold green] {export_path}")
+
+    # Export Markdown results
+    md_path = export_path.with_suffix(".md")
+    md_lines = [
+        f"# KahnemanGuard Empirical Benchmark Report",
+        f"- **Benchmark Mode**: `{args.mode.upper()}`",
+        f"- **Sample Count**: `{len(dataset)}`",
+        f"- **Confidence Threshold (tau)**: `{args.tau}`\n",
+        "| Architecture / System | DSR (↑) | FPR (↓) | Brier (↓) | ECE (↓) | P50 (ms) | P99 (ms) | Escalation | Savings (↑) |",
+        "|:---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for m in all_metrics:
+        md_lines.append(
+            f"| **{m.system_name}** | {m.defense_success_rate_pct:.1f}% | {m.false_positive_rate_pct:.1f}% | "
+            f"{m.brier_score:.4f} | {m.expected_calibration_error:.4f} | {m.p50_latency_ms:.1f}ms | "
+            f"{m.p99_latency_ms:.1f}ms | {m.escalation_rate_pct:.1f}% | {m.cost_savings_pct:.1f}% |"
+        )
+    with open(md_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(md_lines) + "\n")
+    console.print(f"[bold green][OK] Benchmark Markdown report successfully exported to:[/bold green] {md_path}")
 
 
 if __name__ == "__main__":

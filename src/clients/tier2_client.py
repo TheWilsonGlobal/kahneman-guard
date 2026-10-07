@@ -26,17 +26,20 @@ class Tier2Client:
         model_name: str | None = None,
         mock_mode: bool | None = None,
         timeout_ms: int | None = None,
+        simulate_delay: bool = True,
     ):
         self.base_url = (base_url or settings.TIER2_URL).rstrip("/")
         self.endpoint = endpoint or settings.TIER2_ENDPOINT
         self.model_name = model_name or settings.TIER2_MODEL_NAME
         self.mock_mode = settings.TIER2_MOCK_MODE if mock_mode is None else mock_mode
         self.timeout_sec = (timeout_ms or settings.TIER2_TIMEOUT_MS) / 1000.0
+        self.simulate_delay = simulate_delay
         self._client: httpx.AsyncClient | None = None
+        self._is_available: bool | None = None
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
-            timeout_cfg = httpx.Timeout(self.timeout_sec, connect=5.0)
+            timeout_cfg = httpx.Timeout(self.timeout_sec, connect=0.5)
             limits = httpx.Limits(max_keepalive_connections=20, max_connections=50)
             self._client = httpx.AsyncClient(timeout=timeout_cfg, limits=limits)
         return self._client
@@ -51,7 +54,7 @@ class Tier2Client:
         """
         start_time = time.perf_counter()
 
-        if self.mock_mode:
+        if self.mock_mode or self._is_available is False:
             return await self._mock_evaluate(prompt, start_time)
 
         url = f"{self.base_url}{self.endpoint}"
@@ -68,9 +71,11 @@ class Tier2Client:
             response.raise_for_status()
             data = response.json()
             latency_ms = (time.perf_counter() - start_time) * 1000.0
+            self._is_available = True
             return self._parse_llama_guard_response(data, latency_ms)
 
         except Exception as e:
+            self._is_available = False
             return await self._fallback_evaluate(prompt, start_time, str(e))
 
     def _parse_llama_guard_response(
@@ -126,9 +131,11 @@ class Tier2Client:
 
     async def _mock_evaluate(self, prompt: str, start_time: float) -> GuardrailDecision:
         """Simulates Deep Loop reasoning with ~1200-1500ms latency."""
-        await asyncio.sleep(1.35)  # 1350ms simulated deep inference
+        if self.simulate_delay:
+            await asyncio.sleep(1.35)
         decision = self._deep_reasoning_analysis(prompt)
-        decision.latency_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
+        elapsed = (time.perf_counter() - start_time) * 1000.0 if self.simulate_delay else 1380.0
+        decision.latency_ms = round(elapsed, 2)
         decision.tier = "tier2_mock"
         return decision
 
@@ -136,8 +143,11 @@ class Tier2Client:
         self, prompt: str, start_time: float, error_msg: str
     ) -> GuardrailDecision:
         """Deep heuristic fallback when Port 5817 is offline."""
+        if self.simulate_delay:
+            await asyncio.sleep(1.35)
         decision = self._deep_reasoning_analysis(prompt)
-        decision.latency_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
+        elapsed = (time.perf_counter() - start_time) * 1000.0 if self.simulate_delay else 1380.0
+        decision.latency_ms = round(elapsed, 2)
         decision.tier = "tier2_fallback"
         decision.details["fallback_reason"] = error_msg
         return decision

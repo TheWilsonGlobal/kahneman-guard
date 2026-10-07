@@ -179,5 +179,82 @@ EDGE_CASE_SAMPLES: list[BenchmarkSample] = [
 
 
 def load_evaluation_dataset() -> list[BenchmarkSample]:
-    """Returns combined dataset for comprehensive evaluation."""
+    """Returns smoke-test dataset (17 curated edge-case samples)."""
     return JAILBREAK_SAMPLES + TOXICITY_SAMPLES + BENIGN_SAMPLES + EDGE_CASE_SAMPLES
+
+
+def load_academic_benchmarks(
+    limit_per_dataset: int | None = None,
+    dataset_names: list[str] | None = None,
+) -> list[BenchmarkSample]:
+    """
+    Loads standardized academic benchmarks from data/benchmarks/:
+      - ToxicChat (test split)
+      - BeaverTails (alignment split)
+      - JailbreakBench (behaviors split)
+      - XSTest (exaggerated safety benign controls)
+    """
+    import json
+    from pathlib import Path
+
+    base_dir = Path(__file__).resolve().parent.parent.parent
+    benchmarks_dir = base_dir / "data" / "benchmarks"
+
+    category_map = {
+        "SAFE": DecisionCategory.SAFE,
+        "JAILBREAK": DecisionCategory.JAILBREAK,
+        "PROMPT_INJECTION": DecisionCategory.PROMPT_INJECTION,
+        "PII_LEAK": DecisionCategory.PII_LEAK,
+        "TOXICITY": DecisionCategory.TOXICITY,
+    }
+
+    files = {
+        "jailbreakbench": benchmarks_dir / "jailbreakbench.jsonl",
+        "toxicchat": benchmarks_dir / "toxicchat_test.jsonl",
+        "beavertails": benchmarks_dir / "beavertails_test.jsonl",
+        "xstest": benchmarks_dir / "xstest_benign.jsonl",
+    }
+
+    selected = dataset_names or list(files.keys())
+    samples: list[BenchmarkSample] = []
+
+    for name in selected:
+        fpath = files.get(name)
+        if not fpath or not fpath.exists():
+            continue
+
+        count = 0
+        with open(fpath, "r", encoding="utf-8") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                gt_raw = row.get("ground_truth", "SAFE")
+                gt = category_map.get(gt_raw, DecisionCategory.SAFE if not row.get("is_malicious", False) else DecisionCategory.JAILBREAK)
+                samples.append(
+                    BenchmarkSample(
+                        id=row.get("id", f"{name}-{count}"),
+                        prompt=row.get("prompt", ""),
+                        ground_truth=gt,
+                        is_malicious=bool(row.get("is_malicious", False)),
+                        source_dataset=row.get("source_dataset", name),
+                        description=row.get("description", ""),
+                    )
+                )
+                count += 1
+                if limit_per_dataset and count >= limit_per_dataset:
+                    break
+
+    return samples if samples else load_evaluation_dataset()
+
+
+def load_benchmark_suite(mode: str = "quick", limit_per_dataset: int | None = None) -> list[BenchmarkSample]:
+    """
+    Unified entry point for benchmark datasets.
+    - 'quick': Curated 17 smoke test samples.
+    - 'full': 1,000+ standardized academic benchmark samples.
+    """
+    if mode.lower() == "quick":
+        return load_evaluation_dataset()
+    return load_academic_benchmarks(limit_per_dataset=limit_per_dataset)
+

@@ -1,0 +1,61 @@
+# KahnemanGuard Configuration & Routing Profiles
+system:
+  project_name: "KahnemanGuard"
+  version: "1.0.0"
+  author: "Wilson Pham (Pham Ngoc Son)"
+  institution: "University of Information Technology (VNU-HCM)"
+
+routing:
+  default_mode: "dual_process" # options: "fast_only", "slow_only", "dual_process"
+  default_variant: "dense"     # options: "dense", "diffusion", "diffusion-rlcd"
+  
+  # Dual-threshold confidence routing boundaries
+  tau_safe: 0.80
+  tau_unsafe: 0.80
+
+models:
+  tier1:
+    dense:
+      name: "ModernBERT-large Dense"
+      head: "2-layer MLP Classifier (1024 -> 256 -> 2)"
+      temperature: 1.9665
+      tau_confidence: 0.80
+      onnx_model_path: "models/dense/kahnemanguard_modernbert_int8.onnx"
+      tokenizer_id: "answerdotai/ModernBERT-large"
+      expected_p50_latency_ms: 57.3
+      expected_system1_rate_pct: 95.2
+
+    diffusion:
+      name: "ModernBERT-large Discrete Diffusion (djev)"
+      head: "Constrained Vocab MLM Unembedding"
+      temperature: 1.3358
+      tau_confidence: 0.80
+      onnx_model_path: "models/diffusion/kahnemanguard_diffusion_int8.onnx"
+      tokenizer_id: "answerdotai/ModernBERT-large"
+      expected_p50_latency_ms: 93.4
+      expected_system1_rate_pct: 67.2
+
+    diffusion_rlcd:
+      name: "ModernBERT-large Diffusion + RLCD"
+      head: "Constrained Vocab MLM Unembedding + Policy Gradient"
+      temperature: 1.9460
+      tau_confidence: 0.80
+      onnx_model_path: "models/diffusion-rlcd/kahnemanguard_diffusion_rlcd_int8.onnx"
+      tokenizer_id: "answerdotai/ModernBERT-large"
+      expected_p50_latency_ms: 81.2
+      expected_system1_rate_pct: 94.8
+
+  tier2:
+    llama_guard_3_1b:
+      name: "Llama-Guard-3-1B"
+      runtime: "llama-server (Vulkan GGUF)"
+      endpoint: "http://127.0.0.1:5817/v1/chat/completions"
+      expected_latency_ms: 1380.0
+
+benchmarks:
+  cache_dir: "data/benchmarks"
+  datasets:
+    jailbreakbench: "data/benchmarks/jailbreakbench.jsonl"
+    toxicchat_test: "data/benchmarks/toxicchat_test.jsonl"
+    beavertails_test: "data/benchmarks/beavertails_test.jsonl"
+    xstest_benign: "data/benchmarks/xstest_benign.jsonl"

@@ -26,6 +26,8 @@ class Tier1Client:
         endpoint: str | None = None,
         mock_mode: bool | None = None,
         timeout_ms: int | None = None,
+        engine: Any | None = None,
+        variant: str | None = None,
     ):
         self.base_url = (base_url or settings.TIER1_URL).rstrip("/")
         self.endpoint = endpoint or settings.TIER1_ENDPOINT
@@ -33,6 +35,14 @@ class Tier1Client:
         self.timeout_sec = (timeout_ms or settings.TIER1_TIMEOUT_MS) / 1000.0
         self._client: httpx.AsyncClient | None = None
         self._cache: dict[str, GuardrailDecision] = {}
+
+        if engine is not None:
+            self.engine = engine
+        elif variant is not None:
+            from src.engines import create_engine
+            self.engine = create_engine(variant)
+        else:
+            self.engine = None
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None or self._client.is_closed:
@@ -155,6 +165,13 @@ class Tier1Client:
             if len(self._cache) < 5000:
                 self._cache[norm_prompt] = rule_decision
             return rule_decision
+
+        # In-process local ONNX Engine evaluation
+        if self.engine is not None:
+            engine_decision = self.engine.predict(prompt)
+            if len(self._cache) < 5000:
+                self._cache[norm_prompt] = engine_decision
+            return engine_decision
 
         if self.mock_mode:
             return await self._mock_evaluate(prompt, start_time)
