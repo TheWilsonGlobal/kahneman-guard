@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 
+from src.core.config import settings
 from src.core.router import DecisionCategory, GuardrailDecision
 from src.engines.base_engine import BaseGuardEngine
 
@@ -25,17 +26,26 @@ class ModernBERTDenseEngine(BaseGuardEngine):
     def __init__(
         self,
         onnx_path: str | Path | None = None,
-        tokenizer_id: str = "answerdotai/ModernBERT-large",
-        temperature: float = 1.9665,
+        tokenizer_id: str | None = None,
+        temperature: float | None = None,
+        use_onnx: bool = False,
     ):
         self._engine_name = "ModernBERT-large Dense"
-        self._temperature = temperature
-        self._onnx_path = Path(onnx_path) if onnx_path else None
+        self._temperature = temperature if temperature is not None else settings.DENSE_TEMPERATURE
+        
+        resolved_path = None
+        if onnx_path:
+            resolved_path = Path(onnx_path)
+        elif use_onnx or settings.USE_LOCAL_ONNX:
+            resolved_path = Path(settings.DENSE_ONNX_PATH)
+
+        self._onnx_path = resolved_path
         self._session = None
         self._tokenizer = None
 
         # Attempt to initialize ONNX Runtime if model file exists
         if self._onnx_path and self._onnx_path.exists():
+            tok_id = tokenizer_id or settings.DENSE_TOKENIZER_ID
             try:
                 import onnxruntime as ort
                 from transformers import AutoTokenizer
@@ -44,7 +54,7 @@ class ModernBERTDenseEngine(BaseGuardEngine):
                 opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
                 opts.intra_op_num_threads = 4
                 self._session = ort.InferenceSession(str(self._onnx_path), opts, providers=["CPUExecutionProvider"])
-                self._tokenizer = AutoTokenizer.from_pretrained(tokenizer_id)
+                self._tokenizer = AutoTokenizer.from_pretrained(tok_id)
             except Exception as e:
                 print(f"Warning: Failed to load ONNX model ({e}). Using calibrated engine.")
                 self._session = None

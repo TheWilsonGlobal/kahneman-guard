@@ -132,16 +132,18 @@ async def main():
     parser.add_argument("--variant", choices=["all", "dense", "diffusion", "diffusion-rlcd"], default="all", help="Architecture variant to benchmark ('all', 'dense', 'diffusion', 'diffusion-rlcd')")
     parser.add_argument("--dense-only", action="store_true", help="Shortcut for --variant dense")
     parser.add_argument("--limit", type=int, default=None, help="Limit samples per dataset in full mode")
-    parser.add_argument("--tau", type=float, default=0.80, help="Confidence threshold tau (default: 0.80)")
+    parser.add_argument("--tau", type=float, default=settings.ROUTER_TAU_SAFE, help=f"Confidence threshold tau (default: {settings.ROUTER_TAU_SAFE})")
+    parser.add_argument("--use-onnx", action="store_true", help="Load native ONNX model weights from HUB_DIR specified in .env")
     parser.add_argument("--export", type=str, default="results/benchmark_report.json", help="Path to save JSON benchmark output")
     args = parser.parse_args()
 
     variant = "dense" if args.dense_only else args.variant
+    use_onnx = args.use_onnx or settings.USE_LOCAL_ONNX
 
     console.print(
         Panel.fit(
             "[bold cyan]KahnemanGuard: A Dual-Process Fast-Slow Architecture for High-Throughput LLM Guardrails[/bold cyan]\n"
-            f"[dim]Academic Benchmark Suite | Mode: {args.mode.upper()} | Variant: {variant.upper()} | Threshold Tau: {args.tau}[/dim]",
+            f"[dim]Academic Benchmark Suite | Mode: {args.mode.upper()} | Variant: {variant.upper()} | Threshold Tau: {args.tau} | Use ONNX: {use_onnx}[/dim]",
             border_style="cyan",
         )
     )
@@ -155,13 +157,13 @@ async def main():
     all_metrics: list[SystemMetrics] = []
 
     if variant in ("dense", "all"):
-        t1_dense = Tier1Client(engine=create_engine("dense"))
+        t1_dense = Tier1Client(engine=create_engine("dense", use_onnx=use_onnx))
 
     if variant in ("diffusion", "all"):
-        t1_diff = Tier1Client(engine=create_engine("diffusion"))
+        t1_diff = Tier1Client(engine=create_engine("diffusion", use_onnx=use_onnx))
 
     if variant in ("diffusion-rlcd", "all"):
-        t1_rlcd = Tier1Client(engine=create_engine("diffusion-rlcd"))
+        t1_rlcd = Tier1Client(engine=create_engine("diffusion-rlcd", use_onnx=use_onnx))
 
     if variant == "dense":
         # 1. Baseline 1: Fast Only (Dense)

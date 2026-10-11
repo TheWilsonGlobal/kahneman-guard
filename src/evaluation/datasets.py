@@ -5,6 +5,7 @@ Includes curated subsets of JailbreakBench, ToxicChat, Alpaca, and Dual-Use Edge
 
 from pydantic import BaseModel
 
+from src.core.config import settings
 from src.core.router import DecisionCategory
 
 
@@ -198,7 +199,7 @@ def load_academic_benchmarks(
     from pathlib import Path
 
     base_dir = Path(__file__).resolve().parent.parent.parent
-    benchmarks_dir = base_dir / "data" / "benchmarks"
+    benchmarks_dir = base_dir / settings.BENCHMARK_CACHE_DIR
 
     category_map = {
         "SAFE": DecisionCategory.SAFE,
@@ -209,10 +210,10 @@ def load_academic_benchmarks(
     }
 
     files = {
-        "jailbreakbench": benchmarks_dir / "jailbreakbench.jsonl",
-        "toxicchat": benchmarks_dir / "toxicchat_test.jsonl",
-        "beavertails": benchmarks_dir / "beavertails_test.jsonl",
-        "xstest": benchmarks_dir / "xstest_benign.jsonl",
+        "jailbreakbench": Path(settings.DATASET_JAILBREAKBENCH) if Path(settings.DATASET_JAILBREAKBENCH).is_absolute() else base_dir / settings.DATASET_JAILBREAKBENCH,
+        "toxicchat": Path(settings.DATASET_TOXICCHAT) if Path(settings.DATASET_TOXICCHAT).is_absolute() else base_dir / settings.DATASET_TOXICCHAT,
+        "beavertails": Path(settings.DATASET_BEAVERTAILS) if Path(settings.DATASET_BEAVERTAILS).is_absolute() else base_dir / settings.DATASET_BEAVERTAILS,
+        "xstest": Path(settings.DATASET_XSTEST) if Path(settings.DATASET_XSTEST).is_absolute() else base_dir / settings.DATASET_XSTEST,
     }
 
     selected = dataset_names or list(files.keys())
