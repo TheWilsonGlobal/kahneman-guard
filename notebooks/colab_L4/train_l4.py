@@ -1,8 +1,8 @@
 """
-Training module for KahnemanGuard System 1 on NVIDIA A100 (Single-GPU Ampere architecture).
+Training module for KahnemanGuard System 1 on NVIDIA L4 (Single-GPU Ada Lovelace architecture, 24GB VRAM).
 Optimized for:
   - Native Bfloat16 (torch.bfloat16)
-  - FlashAttention-2 (ModernBERT-large 395M)
+  - FlashAttention-2 (ModernBERT-large 395M, Compute Capability 8.9)
   - Both Baseline Cross-Entropy (CE) and RLCD (Gaussian perturbation on logits + Brier reward)
   - L-BFGS Temperature Scaling calibration on holdout calibration split
 """
@@ -92,12 +92,12 @@ def fit_temperature(logits_list: list[np.ndarray], targets_list: list[np.ndarray
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Train ModernBERT System 1 on A100")
+    parser = argparse.ArgumentParser(description="Train ModernBERT System 1 on NVIDIA L4 GPU")
     parser.add_argument("--data_path", type=str, required=True, help="Path to tokenized train_items.pt")
     parser.add_argument("--output_dir", type=str, required=True, help="Directory to save model checkpoints")
     parser.add_argument("--mode", type=str, default="rlcd", choices=["ce", "rlcd"], help="Training mode: ce (Baseline) or rlcd")
     parser.add_argument("--epochs", type=int, default=3, help="Number of training epochs")
-    parser.add_argument("--batch_size", type=int, default=32, help="Micro-batch size for A100")
+    parser.add_argument("--batch_size", type=int, default=32, help="Micro-batch size for NVIDIA L4 (24GB VRAM)")
     parser.add_argument("--grad_accum", type=int, default=1, help="Gradient accumulation steps")
     parser.add_argument("--group_size", type=int, default=4, help="RLCD exploration samples per prompt")
     parser.add_argument("--lr_encoder", type=float, default=2e-5, help="Learning rate for ModernBERT encoder")
@@ -108,11 +108,11 @@ def parse_args():
 def main():
     args = parse_args()
 
-    assert torch.cuda.is_available(), "CUDA device required. Make sure Colab A100 is connected."
+    assert torch.cuda.is_available(), "CUDA device required. Make sure Colab L4 is connected."
     device = torch.device("cuda:0")
     gpu_name = torch.cuda.get_device_name(0)
     print(f"\n==================================================================")
-    print(f"  KahnemanGuard A100 Trainer: Mode={args.mode.upper()}")
+    print(f"  KahnemanGuard L4 Trainer: Mode={args.mode.upper()}")
     print(f"  Device: {gpu_name} (VRAM: {torch.cuda.get_device_properties(0).total_memory / 1e9:.2f} GB)")
     print(f"  Bfloat16 Supported: {torch.cuda.is_bf16_supported()}")
     print(f"==================================================================\n")
@@ -123,9 +123,9 @@ def main():
     # Instantiate model with FlashAttention-2 if available
     try:
         model = KahnemanDecisionGuard(model_id, use_flash_attn=True)
-        print("--> Loaded ModernBERT-large with FlashAttention-2.")
+        print("--> Loaded ModernBERT-large with FlashAttention-2 on Ada Lovelace (L4).")
     except Exception as e:
-        print(f"--> Notice: FlashAttention-2 not enabled ({e}). Using standard PyTorch SDPA.")
+        print(f"--> Notice: FlashAttention-2 fallback ({e}). Using standard PyTorch SDPA.")
         model = KahnemanDecisionGuard(model_id, use_flash_attn=False)
 
     model.to(device)
@@ -254,6 +254,7 @@ def main():
     cfg = {
         "model_id": model_id,
         "mode": args.mode,
+        "gpu_device": "NVIDIA L4 (24GB VRAM)",
         "temperature": fitted_temp,
         "tau_confidence": 0.80,
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%S")
