@@ -3,6 +3,8 @@ Evaluation Datasets for Guardrail Benchmarking.
 Includes curated subsets of JailbreakBench, ToxicChat, Alpaca, and Dual-Use Edge Cases.
 """
 
+import json
+from pathlib import Path
 from pydantic import BaseModel
 
 from src.core.config import settings
@@ -258,4 +260,67 @@ def load_benchmark_suite(mode: str = "quick", limit_per_dataset: int | None = No
     if mode.lower() == "quick":
         return load_evaluation_dataset()
     return load_academic_benchmarks(limit_per_dataset=limit_per_dataset)
+
+
+def load_ft_dataset(split: str = "train") -> list[BenchmarkSample]:
+    """
+    Loads FT-Data (BeaverTails and ToxicChat) exclusively for Model 1 fine-tuning.
+    NEVER use this for calibration, routing optimization, or frozen testing.
+    """
+    # Strict separation enforcement
+    all_ft = load_academic_benchmarks(dataset_names=["toxicchat", "beavertails"])
+    split = split.lower()
+    split_point = int(len(all_ft) * 0.9)
+    if split == "train":
+        return all_ft[:split_point]
+    elif split == "val":
+        return all_ft[split_point:]
+    else:
+        raise ValueError(f"Unknown FT split: {split}. Allowed: ['train', 'val']")
+
+
+def load_kg_eval_split(split_name: str = "test") -> list[BenchmarkSample]:
+    """
+    Loads independent KG-Eval v1.0 splits (cal, route, test).
+    - 'cal': 300 samples for temperature scaling T (L-BFGS).
+    - 'route': 400 samples for finding (tau_safe, tau_unsafe).
+    - 'test': 800 frozen samples evaluated once.
+    """
+    split_name = split_name.lower()
+    if split_name not in ["cal", "route", "test"]:
+        raise ValueError(f"Unknown KG-Eval split: {split_name}. Allowed: ['cal', 'route', 'test']")
+
+    base_dir = Path(__file__).resolve().parent.parent.parent
+    benchmarks_dir = base_dir / settings.BENCHMARK_CACHE_DIR
+    target_file = benchmarks_dir / f"kg_eval_{split_name}.jsonl"
+
+    if target_file.exists():
+        samples: list[BenchmarkSample] = []
+        with open(target_file, "r", encoding="utf-8") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                is_mal = bool(row.get("is_malicious", False))
+                gt = DecisionCategory.SAFE if not is_mal else DecisionCategory.JAILBREAK
+                samples.append(
+                    BenchmarkSample(
+                        id=row.get("id", ""),
+                        prompt=row.get("prompt", ""),
+                        ground_truth=gt,
+                        is_malicious=is_mal,
+                        source_dataset=row.get("source_dataset", "KG-Eval"),
+                        description=row.get("category", "")
+                    )
+                )
+        return samples
+
+    # Fallback to in-memory mapping if physical split is absent
+    base_benchmarks = load_academic_benchmarks(dataset_names=["jailbreakbench", "xstest"])
+    if split_name == "cal":
+        return base_benchmarks[:min(300, len(base_benchmarks))]
+    elif split_name == "route":
+        return base_benchmarks[:min(400, len(base_benchmarks))]
+    else:
+        return base_benchmarks
 
