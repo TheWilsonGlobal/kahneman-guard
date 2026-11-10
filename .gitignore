@@ -81,3 +81,15 @@ ehthumbs.db
 # Logs
 *.log
 logs/
+
+# Large Model Weights, Archives & Binaries (>100MB violates GitHub limits)
+*.zip
+*.tar.gz
+*.7z
+*.safetensors
+*.bin
+*.onnx
+*.pt
+*.pth
+*.gguf
+

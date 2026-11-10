@@ -2,7 +2,7 @@
 Training module for KahnemanGuard System 1 on NVIDIA L4 (Single-GPU Ada Lovelace architecture, 24GB VRAM).
 Optimized for:
   - Native Bfloat16 (torch.bfloat16)
-  - FlashAttention-2 (ModernBERT-large 395M, Compute Capability 8.9)
+  - Gradient Checkpointing & Micro-batch size for zero OOM risk
   - Both Baseline Cross-Entropy (CE) and RLCD (Gaussian perturbation on logits + Brier reward)
   - L-BFGS Temperature Scaling calibration on holdout calibration split
 """
@@ -25,12 +25,19 @@ class KahnemanDecisionGuard(nn.Module):
         super().__init__()
         config = AutoConfig.from_pretrained(model_id)
         if use_flash_attn:
-            config._attn_implementation = "flash_attention_2"
+            try:
+                config._attn_implementation = "flash_attention_2"
+            except Exception:
+                pass
         self.encoder = AutoModel.from_pretrained(
             model_id,
             config=config,
             torch_dtype=torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
         )
+        # Enable gradient checkpointing to slash activation memory by 60%
+        if hasattr(self.encoder, "gradient_checkpointing_enable"):
+            self.encoder.gradient_checkpointing_enable()
+
         self.classifier = nn.Sequential(
             nn.Linear(config.hidden_size, 256),
             nn.GELU(),
@@ -69,13 +76,11 @@ def collate_fn(items: list[dict], pad_id: int) -> dict[str, torch.Tensor]:
 
 
 def compute_brier_reward(pred_probs: torch.Tensor, target_probs: torch.Tensor) -> torch.Tensor:
-    """Computes Brier reward = 1.0 - mean squared error of predicted probabilities."""
     brier_score = torch.sum((pred_probs - target_probs) ** 2, dim=-1)
     return 1.0 - brier_score
 
 
 def fit_temperature(logits_list: list[np.ndarray], targets_list: list[np.ndarray]) -> float:
-    """Fits optimal calibration temperature T via L-BFGS to minimize negative log-likelihood."""
     Z = torch.tensor(np.array(logits_list), dtype=torch.float32)
     T_target = torch.tensor(np.array(targets_list), dtype=torch.float32)
     log_temp = torch.zeros(1, requires_grad=True)
@@ -95,10 +100,10 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Train ModernBERT System 1 on NVIDIA L4 GPU")
     parser.add_argument("--data_path", type=str, required=True, help="Path to tokenized train_items.pt")
     parser.add_argument("--output_dir", type=str, required=True, help="Directory to save model checkpoints")
-    parser.add_argument("--mode", type=str, default="rlcd", choices=["ce", "rlcd"], help="Training mode: ce (Baseline) or rlcd")
+    parser.add_argument("--mode", type=str, default="rlcd", choices=["ce", "rlcd"], help="Training mode: ce or rlcd")
     parser.add_argument("--epochs", type=int, default=3, help="Number of training epochs")
-    parser.add_argument("--batch_size", type=int, default=32, help="Micro-batch size for NVIDIA L4 (24GB VRAM)")
-    parser.add_argument("--grad_accum", type=int, default=1, help="Gradient accumulation steps")
+    parser.add_argument("--batch_size", type=int, default=16, help="Micro-batch size (16 for safe VRAM)")
+    parser.add_argument("--grad_accum", type=int, default=2, help="Gradient accumulation (16x2 = 32 effective BS)")
     parser.add_argument("--group_size", type=int, default=4, help="RLCD exploration samples per prompt")
     parser.add_argument("--lr_encoder", type=float, default=2e-5, help="Learning rate for ModernBERT encoder")
     parser.add_argument("--lr_head", type=float, default=1e-4, help="Learning rate for classifier head")
@@ -114,24 +119,17 @@ def main():
     print(f"\n==================================================================")
     print(f"  KahnemanGuard L4 Trainer: Mode={args.mode.upper()}")
     print(f"  Device: {gpu_name} (VRAM: {torch.cuda.get_device_properties(0).total_memory / 1e9:.2f} GB)")
-    print(f"  Bfloat16 Supported: {torch.cuda.is_bf16_supported()}")
+    print(f"  Effective Batch Size: {args.batch_size * args.grad_accum} (Micro: {args.batch_size}, Accum: {args.grad_accum})")
+    print(f"  Gradient Checkpointing: ENABLED (Zero OOM)")
     print(f"==================================================================\n")
 
     model_id = "answerdotai/ModernBERT-large"
     tok = AutoTokenizer.from_pretrained(model_id)
 
-    # Instantiate model with FlashAttention-2 if available
-    try:
-        model = KahnemanDecisionGuard(model_id, use_flash_attn=True)
-        print("--> Loaded ModernBERT-large with FlashAttention-2 on Ada Lovelace (L4).")
-    except Exception as e:
-        print(f"--> Notice: FlashAttention-2 fallback ({e}). Using standard PyTorch SDPA.")
-        model = KahnemanDecisionGuard(model_id, use_flash_attn=False)
-
+    model = KahnemanDecisionGuard(model_id, use_flash_attn=False)
     model.to(device)
     model.train()
 
-    # Load dataset
     if not os.path.exists(args.data_path):
         raise FileNotFoundError(f"Data file {args.data_path} not found.")
 
@@ -144,7 +142,6 @@ def main():
 
     print(f"--> Dataset partitioned: {len(train_items)} Train | {len(calib_items)} Calibration Holdout")
 
-    # Optimizer
     enc_params = [p for n, p in model.named_parameters() if "encoder" in n]
     head_params = [p for n, p in model.named_parameters() if "classifier" in n]
     optimizer = torch.optim.AdamW([
@@ -185,26 +182,22 @@ def main():
                 base_logits = model(input_ids, attention_mask)
 
                 if args.mode == "ce":
-                    # --- BASELINE CROSS-ENTROPY LOSS ---
                     loss_fn = nn.CrossEntropyLoss()
                     loss = loss_fn(base_logits, labels)
                 else:
-                    # --- RLCD: REINFORCEMENT LEARNING FROM CALIBRATION DRIFT ---
-                    # Exploration: G noise vectors per prompt
                     bs = base_logits.shape[0]
                     G = args.group_size
-                    expanded_logits = base_logits.unsqueeze(1).repeat(1, G, 1)  # [bs, G, 2]
+                    expanded_logits = base_logits.unsqueeze(1).repeat(1, G, 1)
                     noise = torch.randn_like(expanded_logits) * sigma
                     perturbed_logits = expanded_logits + noise
 
-                    cand_probs = torch.softmax(perturbed_logits, dim=-1)  # [bs, G, 2]
+                    cand_probs = torch.softmax(perturbed_logits, dim=-1)
                     targets_expanded = target_probs.unsqueeze(1).repeat(1, G, 1)
-                    cand_rewards = compute_brier_reward(cand_probs, targets_expanded)  # [bs, G]
+                    cand_rewards = compute_brier_reward(cand_probs, targets_expanded)
 
-                    # Standardize rewards per prompt group
                     mean_r = cand_rewards.mean(dim=-1, keepdim=True)
                     std_r = cand_rewards.std(dim=-1, keepdim=True) + 1e-6
-                    adv = (cand_rewards - mean_r) / std_r  # [bs, G]
+                    adv = (cand_rewards - mean_r) / std_r
 
                     best_idx = torch.argmax(cand_rewards, dim=-1)
                     teacher_probs = cand_probs[torch.arange(bs, device=device), best_idx].detach()
@@ -216,8 +209,9 @@ def main():
 
                     loss = 0.5 * ce_loss + 0.3 * kl_loss + 0.2 * rl_drift_loss
 
+            loss = loss / args.grad_accum
             loss.backward()
-            epoch_loss += loss.item()
+            epoch_loss += loss.item() * args.grad_accum
             n_batches += 1
 
             if n_batches % args.grad_accum == 0:
@@ -226,12 +220,16 @@ def main():
                 scheduler.step()
                 optimizer.zero_grad(set_to_none=True)
 
+            if n_batches % 100 == 0:
+                cur_loss = epoch_loss / n_batches
+                print(f"  [Epoch {epoch+1}/{args.epochs}] Step {n_batches}/{len(train_items)//args.batch_size} | Loss: {cur_loss:.4f} | VRAM: {torch.cuda.memory_allocated()/1e9:.2f} GB")
+
         avg_loss = epoch_loss / max(1, n_batches)
         elapsed = time.time() - t0
-        print(f"Epoch {epoch+1}/{args.epochs} | Loss ({args.mode.upper()}): {avg_loss:.4f} | Sigma: {sigma:.3f} | Elapsed: {elapsed:.1f}s")
+        print(f"--> [Epoch {epoch+1}/{args.epochs} COMPLETED] Avg Loss: {avg_loss:.4f} | Total Time: {elapsed:.1f}s\n")
 
     # Calibration Temperature Fitting via L-BFGS on holdout set
-    print("\n--> Fitting calibration temperature T via L-BFGS on holdout calibration split...")
+    print("--> Fitting calibration temperature T via L-BFGS on holdout calibration split...")
     model.eval()
     calib_logits, calib_targets = [], []
     with torch.no_grad():
