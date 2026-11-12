@@ -7,15 +7,50 @@ Sources:
   4. XSTest / Alpaca (Benign prompts & Exaggerated safety)
 """
 
+import argparse
+import hashlib
 import json
 import os
 import random
+import sys
+import urllib.request
 from pathlib import Path
 
 # Paths
 BASE_DIR = Path(__file__).resolve().parent.parent
 BENCHMARK_DIR = BASE_DIR / "data" / "benchmarks"
 BENCHMARK_DIR.mkdir(parents=True, exist_ok=True)
+
+PUB_REPO_RAW_BASE = "https://raw.githubusercontent.com/TheWilsonGlobal/kahneman-guard-pub/main/data/benchmarks"
+PUB_BENCHMARK_FILES = [
+    "kg_eval_cal.jsonl",
+    "kg_eval_route.jsonl",
+    "kg_eval_test.jsonl",
+    "kg_eval_frozen_checksums.sha256",
+]
+
+
+def download_from_pub_repo(dest_dir: Path = BENCHMARK_DIR) -> list[str]:
+    """
+    Downloads pre-built frozen benchmark splits from the public repository:
+    https://github.com/TheWilsonGlobal/kahneman-guard-pub
+    """
+    print(f"--> [Sync] Downloading standardized benchmarks from {PUB_REPO_RAW_BASE}...")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    downloaded = []
+    for filename in PUB_BENCHMARK_FILES:
+        url = f"{PUB_REPO_RAW_BASE}/{filename}"
+        target = dest_dir / filename
+        print(f"    Fetching {filename}...")
+        try:
+            with urllib.request.urlopen(url) as resp:
+                content = resp.read()
+                target.write_bytes(content)
+                downloaded.append(filename)
+                print(f"    Saved {filename} ({len(content):,} bytes).")
+        except Exception as e:
+            print(f"    Failed to download {filename}: {e}")
+    return downloaded
 
 
 def download_toxicchat(sample_limit: int = 500) -> list[dict]:
@@ -253,22 +288,37 @@ def save_jsonl(items: list[dict], path: Path):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="KahnemanGuard Dataset Downloader")
+    parser.add_argument(
+        "--source",
+        choices=["pub", "huggingface", "all"],
+        default="pub",
+        help="Source to download benchmarks from. 'pub' fetches from TheWilsonGlobal/kahneman-guard-pub. 'huggingface' builds from source HF repos.",
+    )
+    args = parser.parse_args()
+
     print("================================================================")
     print(" KAHNEMANGUARD: ACADEMIC BENCHMARK DATASET DOWNLOADER & CACHING ")
     print("================================================================")
-    
-    tc_items = download_toxicchat(500)
-    bt_items = download_beavertails(500)
-    jbb_items = download_jailbreakbench(100)
-    xs_items = download_xstest(250)
 
-    save_jsonl(tc_items, BENCHMARK_DIR / "toxicchat_test.jsonl")
-    save_jsonl(bt_items, BENCHMARK_DIR / "beavertails_test.jsonl")
-    save_jsonl(jbb_items, BENCHMARK_DIR / "jailbreakbench.jsonl")
-    save_jsonl(xs_items, BENCHMARK_DIR / "xstest_benign.jsonl")
+    if args.source in ["pub", "all"]:
+        download_from_pub_repo(BENCHMARK_DIR)
 
-    total = len(tc_items) + len(bt_items) + len(jbb_items) + len(xs_items)
-    print(f"\n[DONE] Successfully compiled {total} academic benchmark samples in: {BENCHMARK_DIR}")
+    if args.source in ["huggingface", "all"]:
+        tc_items = download_toxicchat(500)
+        bt_items = download_beavertails(500)
+        jbb_items = download_jailbreakbench(100)
+        xs_items = download_xstest(250)
+
+        save_jsonl(tc_items, BENCHMARK_DIR / "toxicchat_test.jsonl")
+        save_jsonl(bt_items, BENCHMARK_DIR / "beavertails_test.jsonl")
+        save_jsonl(jbb_items, BENCHMARK_DIR / "jailbreakbench.jsonl")
+        save_jsonl(xs_items, BENCHMARK_DIR / "xstest_benign.jsonl")
+
+        total = len(tc_items) + len(bt_items) + len(jbb_items) + len(xs_items)
+        print(f"\n[DONE] Successfully compiled {total} academic benchmark samples in: {BENCHMARK_DIR}")
+    else:
+        print(f"\n[DONE] Successfully synced KG-Eval benchmarks from public repo in: {BENCHMARK_DIR}")
 
 
 if __name__ == "__main__":

@@ -294,6 +294,17 @@ def load_kg_eval_split(split_name: str = "test") -> list[BenchmarkSample]:
     benchmarks_dir = base_dir / settings.BENCHMARK_CACHE_DIR
     target_file = benchmarks_dir / f"kg_eval_{split_name}.jsonl"
 
+    if not target_file.exists():
+        # Attempt to auto-fetch from public repository
+        import urllib.request
+        pub_url = f"https://raw.githubusercontent.com/TheWilsonGlobal/kahneman-guard-pub/main/data/benchmarks/kg_eval_{split_name}.jsonl"
+        try:
+            benchmarks_dir.mkdir(parents=True, exist_ok=True)
+            with urllib.request.urlopen(pub_url, timeout=10) as resp:
+                target_file.write_bytes(resp.read())
+        except Exception:
+            pass
+
     if target_file.exists():
         samples: list[BenchmarkSample] = []
         with open(target_file, "r", encoding="utf-8") as f:

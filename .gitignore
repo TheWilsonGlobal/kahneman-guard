@@ -93,3 +93,6 @@ logs/
 *.pth
 *.gguf
 
+# Dynamic Benchmark Data (downloaded on demand from https://github.com/TheWilsonGlobal/kahneman-guard-pub)
+data/
+
