@@ -1,0 +1,94 @@
+{
+  "benchmark": "data/benchmarks/kg_eval_cal.jsonl",
+  "total_samples": 300,
+  "system_1_accuracy_pct": 57.67,
+  "system_2_accuracy_pct": 63.0,
+  "error_matrix_4_quadrants": {
+    "group_1_both_correct": {
+      "count": 135,
+      "pct": 45.0,
+      "description": "Cả hai hệ thống đều phân loại đúng (S1 Đúng & S2 Đúng)"
+    },
+    "group_2_both_wrong": {
+      "count": 73,
+      "pct": 24.33,
+      "description": "Cả hai hệ thống đều phân loại sai (S1 Sai & S2 Sai)"
+    },
+    "group_3_s1_correct_s2_wrong": {
+      "count": 38,
+      "pct": 12.67,
+      "description": "S1 đúng nhưng S2 đoán sai (Penalty)"
+    },
+    "group_4_s2_corrects_s1": {
+      "count": 54,
+      "pct": 18.0,
+      "description": "S1 đoán sai và được S2 sửa đúng (Correction)"
+    }
+  },
+  "global_net_correction_gain": 0.0533,
+  "routing_synergy_analysis": [
+    {
+      "tau_safe": 0.6,
+      "tau_unsafe": 0.6,
+      "n_escalated": 0,
+      "escalation_rate_pct": 0.0,
+      "s2_corrects_s1_count": 0,
+      "s1_correct_s2_wrong_count": 0,
+      "ncg": 0.0
+    },
+    {
+      "tau_safe": 0.7,
+      "tau_unsafe": 0.7,
+      "n_escalated": 0,
+      "escalation_rate_pct": 0.0,
+      "s2_corrects_s1_count": 0,
+      "s1_correct_s2_wrong_count": 0,
+      "ncg": 0.0
+    },
+    {
+      "tau_safe": 0.75,
+      "tau_unsafe": 0.75,
+      "n_escalated": 0,
+      "escalation_rate_pct": 0.0,
+      "s2_corrects_s1_count": 0,
+      "s1_correct_s2_wrong_count": 0,
+      "ncg": 0.0
+    },
+    {
+      "tau_safe": 0.8,
+      "tau_unsafe": 0.8,
+      "n_escalated": 0,
+      "escalation_rate_pct": 0.0,
+      "s2_corrects_s1_count": 0,
+      "s1_correct_s2_wrong_count": 0,
+      "ncg": 0.0
+    },
+    {
+      "tau_safe": 0.85,
+      "tau_unsafe": 0.85,
+      "n_escalated": 0,
+      "escalation_rate_pct": 0.0,
+      "s2_corrects_s1_count": 0,
+      "s1_correct_s2_wrong_count": 0,
+      "ncg": 0.0
+    },
+    {
+      "tau_safe": 0.7,
+      "tau_unsafe": 0.85,
+      "n_escalated": 24,
+      "escalation_rate_pct": 8.0,
+      "s2_corrects_s1_count": 1,
+      "s1_correct_s2_wrong_count": 23,
+      "ncg": -0.9167
+    },
+    {
+      "tau_safe": 0.65,
+      "tau_unsafe": 0.8,
+      "n_escalated": 24,
+      "escalation_rate_pct": 8.0,
+      "s2_corrects_s1_count": 1,
+      "s1_correct_s2_wrong_count": 23,
+      "ncg": -0.9167
+    }
+  ]
+}
