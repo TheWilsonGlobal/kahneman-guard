@@ -1,9 +1,10 @@
 # KahnemanGuard: A Dual-Process Fast-Slow Architecture for High-Throughput LLM Guardrails
 
 **Author:** Pham Ngoc Son (Wilson Pham) | Student ID: 25210182  
-**Supervisor:** Dr. Nguyen Huu Quyen  
-**Institution:** University of Information Technology (VNU-HCM) — Faculty of Computer Engineering  
-**Research Project:** Master's Graduation Thesis in AI Safety & Systems  
+**Supervisor:** M.Sc. Nguyen Huu Quyen  
+**Institution:** University of Information Technology (VNU-HCM) — CITD  
+**Thesis Title:** Researching risk-aware selective cascading for efficient large language model input moderation.  
+**Framework Alias:** KahnemanGuard (RASC-IM)  
 **Homage:** Inspired by Daniel Kahneman's *Thinking, Fast and Slow*
 
 ---
