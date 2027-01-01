@@ -93,6 +93,8 @@ logs/
 *.pth
 *.gguf
 
-# Dynamic Benchmark Data (downloaded on demand from https://github.com/TheWilsonGlobal/kahneman-guard-pub)
-data/
+# Track frozen KG-Eval v1.0 benchmarks; ignore other dynamic downloads under data/
+data/*
+!data/benchmarks/
+
 

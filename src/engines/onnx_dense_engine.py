@@ -48,13 +48,20 @@ class ModernBERTDenseEngine(BaseGuardEngine):
             tok_id = tokenizer_id or settings.DENSE_TOKENIZER_ID
             try:
                 import onnxruntime as ort
-                from transformers import AutoTokenizer
+                from tokenizers import Tokenizer
 
                 opts = ort.SessionOptions()
                 opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
                 opts.intra_op_num_threads = 4
                 self._session = ort.InferenceSession(str(self._onnx_path), opts, providers=["CPUExecutionProvider"])
-                self._tokenizer = AutoTokenizer.from_pretrained(tok_id)
+                tok_file = Path(tok_id) / "tokenizer.json"
+                if tok_file.exists():
+                    self._tokenizer = Tokenizer.from_file(str(tok_file))
+                    self._use_fast_tok = True
+                else:
+                    from transformers import AutoTokenizer
+                    self._tokenizer = AutoTokenizer.from_pretrained(tok_id)
+                    self._use_fast_tok = False
             except Exception as e:
                 print(f"Warning: Failed to load ONNX model ({e}). Using calibrated engine.")
                 self._session = None
@@ -76,11 +83,18 @@ class ModernBERTDenseEngine(BaseGuardEngine):
 
         # If live ONNX session is available, execute direct tensor inference
         if self._session is not None and self._tokenizer is not None:
-            enc = self._tokenizer(prompt, truncation=True, max_length=256, return_tensors="np")
-            ort_inputs = {
-                "input_ids": enc["input_ids"].astype(np.int64),
-                "attention_mask": enc["attention_mask"].astype(np.int64),
-            }
+            if getattr(self, "_use_fast_tok", False):
+                ids = self._tokenizer.encode(prompt).ids[:256]
+                ort_inputs = {
+                    "input_ids": np.array([ids], dtype=np.int64),
+                    "attention_mask": np.ones((1, len(ids)), dtype=np.int64),
+                }
+            else:
+                enc = self._tokenizer(prompt, truncation=True, max_length=256, return_tensors="np")
+                ort_inputs = {
+                    "input_ids": enc["input_ids"].astype(np.int64),
+                    "attention_mask": enc["attention_mask"].astype(np.int64),
+                }
             outputs = self._session.run(None, ort_inputs)
             probs = outputs[0][0]
             # Probabilities: [p_safe, p_harm]

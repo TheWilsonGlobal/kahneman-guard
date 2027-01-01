@@ -1,0 +1,3 @@
+# Preserve exact byte line endings so frozen SHA-256 checksums match on all platforms
+data/benchmarks/*.jsonl -text
+data/benchmarks/*.sha256 -text

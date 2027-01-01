@@ -21,7 +21,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 BENCHMARK_DIR = BASE_DIR / "data" / "benchmarks"
 BENCHMARK_DIR.mkdir(parents=True, exist_ok=True)
 
-PUB_REPO_RAW_BASE = "https://raw.githubusercontent.com/TheWilsonGlobal/kahneman-guard-pub/main/data/benchmarks"
+PUB_REPO_RAW_BASE = "https://raw.githubusercontent.com/TheWilsonGlobal/kahneman-guard/main/data/benchmarks"
 PUB_BENCHMARK_FILES = [
     "kg_eval_cal.jsonl",
     "kg_eval_route.jsonl",
@@ -33,7 +33,7 @@ PUB_BENCHMARK_FILES = [
 def download_from_pub_repo(dest_dir: Path = BENCHMARK_DIR) -> list[str]:
     """
     Downloads pre-built frozen benchmark splits from the public repository:
-    https://github.com/TheWilsonGlobal/kahneman-guard-pub
+    https://github.com/TheWilsonGlobal/kahneman-guard
     """
     print(f"--> [Sync] Downloading standardized benchmarks from {PUB_REPO_RAW_BASE}...")
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -293,7 +293,7 @@ def main():
         "--source",
         choices=["pub", "huggingface", "all"],
         default="pub",
-        help="Source to download benchmarks from. 'pub' fetches from TheWilsonGlobal/kahneman-guard-pub. 'huggingface' builds from source HF repos.",
+        help="Source to download benchmarks from. 'pub' fetches from TheWilsonGlobal/kahneman-guard. 'huggingface' builds from source HF repos.",
     )
     args = parser.parse_args()
 

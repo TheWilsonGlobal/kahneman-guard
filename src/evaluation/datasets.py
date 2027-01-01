@@ -297,7 +297,7 @@ def load_kg_eval_split(split_name: str = "test") -> list[BenchmarkSample]:
     if not target_file.exists():
         # Attempt to auto-fetch from public repository
         import urllib.request
-        pub_url = f"https://raw.githubusercontent.com/TheWilsonGlobal/kahneman-guard-pub/main/data/benchmarks/kg_eval_{split_name}.jsonl"
+        pub_url = f"https://raw.githubusercontent.com/TheWilsonGlobal/kahneman-guard/main/data/benchmarks/kg_eval_{split_name}.jsonl"
         try:
             benchmarks_dir.mkdir(parents=True, exist_ok=True)
             with urllib.request.urlopen(pub_url, timeout=10) as resp:

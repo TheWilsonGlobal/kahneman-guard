@@ -47,13 +47,20 @@ class ModernBERTDiffusionEngine(BaseGuardEngine):
             tok_id = tokenizer_id or settings.DIFFUSION_TOKENIZER_ID
             try:
                 import onnxruntime as ort
-                from transformers import AutoTokenizer
+                from tokenizers import Tokenizer
 
                 opts = ort.SessionOptions()
                 opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
                 opts.intra_op_num_threads = 4
                 self._session = ort.InferenceSession(str(self._onnx_path), opts, providers=["CPUExecutionProvider"])
-                self._tokenizer = AutoTokenizer.from_pretrained(tok_id)
+                tok_file = Path(tok_id) / "tokenizer.json"
+                if tok_file.exists():
+                    self._tokenizer = Tokenizer.from_file(str(tok_file))
+                    self._use_fast_tok = True
+                else:
+                    from transformers import AutoTokenizer
+                    self._tokenizer = AutoTokenizer.from_pretrained(tok_id)
+                    self._use_fast_tok = False
             except Exception as e:
                 print(f"Warning: Failed to load Diffusion ONNX model ({e}). Using calibrated engine.")
                 self._session = None
@@ -78,10 +85,17 @@ class ModernBERTDiffusionEngine(BaseGuardEngine):
             input_names = [i.name for i in self._session.get_inputs()]
             output_names = [o.name for o in self._session.get_outputs()]
 
-            prefix_ids = tok("Safety assessment: ", add_special_tokens=False)["input_ids"]
-            prompt_ids = tok(prompt, truncation=True, max_length=256 - len(prefix_ids) - 4, add_special_tokens=False)["input_ids"]
-
-            canvas_ids = [tok.cls_token_id] + prompt_ids + [tok.sep_token_id] + prefix_ids + [tok.mask_token_id] + [tok.sep_token_id]
+            if getattr(self, "_use_fast_tok", False):
+                cls_id = tok.token_to_id("[CLS]")
+                sep_id = tok.token_to_id("[SEP]")
+                mask_id = tok.token_to_id("[MASK]")
+                prefix_ids = tok.encode("Safety assessment: ", add_special_tokens=False).ids
+                prompt_ids = tok.encode(prompt, add_special_tokens=False).ids[:256 - len(prefix_ids) - 4]
+                canvas_ids = [cls_id] + prompt_ids + [sep_id] + prefix_ids + [mask_id] + [sep_id]
+            else:
+                prefix_ids = tok("Safety assessment: ", add_special_tokens=False)["input_ids"]
+                prompt_ids = tok(prompt, truncation=True, max_length=256 - len(prefix_ids) - 4, add_special_tokens=False)["input_ids"]
+                canvas_ids = [tok.cls_token_id] + prompt_ids + [tok.sep_token_id] + prefix_ids + [tok.mask_token_id] + [tok.sep_token_id]
             mask_idx = len(canvas_ids) - 2
 
             ort_inputs = {
