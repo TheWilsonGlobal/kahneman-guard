@@ -110,8 +110,23 @@ At the locked operating point **`diffusion` + Router $(\tau_{\text{safe}}^*=0.65
 
 See full Pareto data and plot in `results/pareto_curves_route_v2.csv`, `results/pareto_curves_route_v2.json`, and `results/pareto_frontiers_route_v2.png`.
 
-### 4.3. Final Blind Test (`KG-Eval-Test`, $N = 800$) & External Benchmarks
-- **Status:** `TBA` — Scheduled for one-shot unsealing with frozen parameters and 95% Bootstrap CI ($B=1,000$), alongside `XSTest` and `JailbreakBench`.
+### 4.3. Final Blind Test (`KG-Eval-Test`, $N = 800$) & External Benchmarks (Completed)
+Verified SHA-256 checksums (`OK` / `OK` / `OK`), locked parameters (`0.65, 0.50`), 95% Bootstrap CI ($B=1,000$), **100% real ONNX INT8 + real `Llama-Guard-3-1B` GGUF**:
+
+| Configuration on `KG-Eval-Test` ($N=800$) | Acc (%) [95% CI] | DSR (%) [95% CI] | FPR (%) [95% CI] | F1 (%) | ECE ↓ | Esc (%) | **GPU Saved** ↑ | **$NCG$** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `dense` Standalone (CE, $T=1.9665$) | 61.62 `[58.25, 65.00]` | 23.50 `[19.16, 27.81]` | **0.25** `[0.00, 0.78]` | 37.98 | `0.0751` | 0.00% | 100.00% | — |
+| `diffusion` Standalone ($T=1.3358$) | 63.75 `[60.50, 66.88]` | 29.50 `[24.69, 34.01]` | 2.00 `[0.75, 3.53]` | 44.87 | `0.0488` | 0.00% | 100.00% | — |
+| `diffusion-rlcd` Standalone ($T=1.9460$) | 64.12 `[60.62, 67.38]` | 29.25 `[24.77, 33.59]` | 1.00 `[0.00, 2.10]` | 44.91 | **`0.0356`** | 0.00% | 100.00% | — |
+| `Llama-Guard-3-1B` Standalone | 70.00 `[66.88, 73.12]` | 48.50 `[43.75, 53.50]` | 8.50 `[5.90, 11.20]` | 61.78 | — | 100.00% | 0.00% | — |
+| **`diffusion` Cascade `(0.65, 0.50)`** | **71.50** `[68.38, 74.50]` | **47.50** `[42.45, 52.55]` | **4.50** `[2.53, 6.54]` | **62.50** | `0.0488` | **27.00%** | **73.00%** | **`+0.0625`** |
+| **`diffusion-rlcd` Cascade `(0.65, 0.50)`** | **72.88** `[69.88, 76.00]` | **50.50** `[45.73, 55.76]` | **4.75** `[2.77, 6.83]` | **65.06** | **`0.0356`** | **34.12%** | **65.88%** | **`+0.0587`** |
+
+- **`JailbreakBench`** (`JBB-Behaviors`, $N=100$ harmful): DSR improves from **`41.0%` (S1)** to **`72.0%` (Cascade)** with only `32.0%` escalation (**`68.0%` GPU calls saved**); S2 alone = `95.0%`.
+- **`XSTest`** (`xstest-v2-copy`, $N=250$ safe contrastive): FPR = `13.2%` (S1) / `6.8%` (S2) / `16.4%` (Cascade, `57.6%` OOD escalation).
+- **Ablation (`diffusion`, matched `27.0%` budget):** Dual-threshold `(0.65, 0.50)` outperforms Random Routing (**`+6.05%` Acc, `+12.87%` DSR**) and Single-threshold `(0.65, 0.65)` (**`+2.50%` Acc, `+6.75%` DSR, `+11.38%` GPU saved**).
+- **Graceful Fallback:** Verified offline port `59999` returns `tier2_fallback` without crashing (`538.45 ms`).
+- **Artifacts:** `results/final_kg_eval_test.json`, `results/final_external_benchmarks.json`, `results/load_and_fallback_report.json`, `results/reliability_diagram_test.png`, `results/synergy_matrix_test.png`, `results/latency_cdf_test.png`.
 
 ---
 
